@@ -205,6 +205,8 @@ class ScoresController extends BaseController
     public function update($roomId, $playlistItemId, $tokenId)
     {
         $request = \Request::instance();
+        // TomYum: no submission while an app that can tap the screen for the player is on (TumThai on Android).
+        \App\Libraries\TomYumLazerClient::refuseGestureApps($request, \Auth::user(), 'playlist submit');
         $clientTokenData = ClientCheck::parseToken($request);
         $scoreLink = \DB::transaction(function () use ($roomId, $playlistItemId, $tokenId) {
             $room = Room::findOrFail($roomId);

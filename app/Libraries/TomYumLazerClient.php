@@ -24,6 +24,12 @@ class TomYumLazerClient
 {
     public const HEADER = 'X-TumThai-Client';
 
+    /**
+     * TumThai on Android: the enabled apps that can tap the screen for the player (accessibility services with the
+     * "Perform Gestures" capability: auto-tappers, macro apps), comma separated; absent when there are none.
+     */
+    public const GESTURES_HEADER = 'X-TumThai-Gestures';
+
     /** What a TumThai understands beyond osu!lazer (comma separated), e.g. "playstyles": the website's extra playstyles. */
     public const FEATURES_HEADER = 'X-TumThai-Features';
 
@@ -116,6 +122,8 @@ class TomYumLazerClient
      */
     public static function assertMayPlay(Request $request, User $user): void
     {
+        static::refuseGestureApps($request, $user, 'token');
+
         $hashes = static::hashesFrom($request);
         if ($hashes === null) {
             if (static::required()) {
@@ -129,6 +137,23 @@ class TomYumLazerClient
         if ($notice !== null) {
             static::refuse($notice);
         }
+    }
+
+    /**
+     * A play from a phone with an app on that can tap the screen for the player (TumThai's GESTURES_HEADER) isn't
+     * submitted: at the play's start (no score token, so it's played unranked) and again when it ends (one turned on
+     * mid-play). Logged for anti-cheat. Some people need accessibility apps, so the game itself isn't blocked.
+     */
+    public static function refuseGestureApps(Request $request, User $user, string $where): void
+    {
+        $raw = $request->header(static::GESTURES_HEADER);
+        if (!is_string($raw) || trim($raw) === '') {
+            return;
+        }
+
+        $apps = mb_substr(trim($raw), 0, 400);
+        \Log::info('tomyum lazer gesture apps', ['where' => $where, 'user_id' => $user->getKey(), 'apps' => $apps]);
+        static::refuse("An app that can tap the screen for you is turned on ({$apps}). Turn it off in Android's Settings > Accessibility to submit scores.");
     }
 
     /** Ends the request with 403 and {"error": $message}, which TumThai shows as why the play won't be submitted. */

@@ -22,6 +22,8 @@ class ScoresController extends BaseController
     public function store($beatmapId, $tokenId)
     {
         $request = \Request::instance();
+        // TomYum: no submission while an app that can tap the screen for the player is on (TumThai on Android).
+        \App\Libraries\TomYumLazerClient::refuseGestureApps($request, auth()->user(), 'solo submit');
         $clientTokenData = ClientCheck::parseToken($request);
         $score = DB::transaction(function () use ($beatmapId, $request, $tokenId) {
             $user = auth()->user();
