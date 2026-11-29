@@ -145,15 +145,29 @@ class TomYumImportMissingBeatmaps
             return false;
         }
 
-        $ip = request()->ip() ?? 'unknown';
+        $limiter = static::limiterKey();
         $limit = auth()->check() ? static::IMPORTS_PER_HOUR : static::ANONYMOUS_IMPORTS_PER_HOUR;
-        if (RateLimiter::tooManyAttempts("tomyum-import:{$ip}", $limit)) {
+        if (RateLimiter::tooManyAttempts($limiter, $limit)) {
             return false;
         }
-        RateLimiter::hit("tomyum-import:{$ip}", 3600);
+        RateLimiter::hit($limiter, 3600);
         TomYumBeatmapSync::sync($setId, auth()->user(), request()->bearerToken() !== null ? 'lazer' : 'website');
 
         return true;
+    }
+
+    /**
+     * The hourly import budget this request counts against. Lazer's background library check (beatmaps/lookup and the
+     * batch beatmaps?ids[] call, thousands after an update) has its own budget, so it can't use up the one for a map a
+     * player is actually looking at (its scores, its page), which would then show "Couldn't fetch scores!".
+     */
+    private static function limiterKey(): string
+    {
+        $ip = request()->ip() ?? 'unknown';
+        $path = preg_replace('#^api/v2/#', '', trim(request()->path(), '/'));
+        $bulk = $path === 'beatmaps/lookup' || $path === 'beatmaps' || $path === 'beatmapsets/lookup';
+
+        return ($bulk ? 'tomyum-import-bulk:' : 'tomyum-import:').$ip;
     }
 
     private function import(string $type, string $value, callable $send): void
@@ -163,9 +177,9 @@ class TomYumImportMissingBeatmaps
             return;
         }
 
-        $ip = request()->ip() ?? 'unknown';
+        $limiter = static::limiterKey();
         $limit = auth()->check() ? static::IMPORTS_PER_HOUR : static::ANONYMOUS_IMPORTS_PER_HOUR;
-        if (RateLimiter::tooManyAttempts("tomyum-import:{$ip}", $limit)) {
+        if (RateLimiter::tooManyAttempts($limiter, $limit)) {
             return;
         }
 
@@ -175,7 +189,7 @@ class TomYumImportMissingBeatmaps
             return;
         }
 
-        RateLimiter::hit("tomyum-import:{$ip}", 3600);
+        RateLimiter::hit($limiter, 3600);
 
         // The import log shows who asked, and from which client.
         $via = ['via' => request()->bearerToken() !== null ? 'lazer' : 'website'];
