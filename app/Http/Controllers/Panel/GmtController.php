@@ -391,7 +391,8 @@ class GmtController extends Controller
     public function removeScore(string $user, string $score)
     {
         $target = $this->moderatable($user);
-        $response = $this->tomyum()->delete('/scores/'.(int) $score, ['reason' => $this->reason() ?? '']);
+        // The score must be this user's (the one checked above): TomYum refuses anyone else's as not found.
+        $response = $this->tomyum()->delete('/scores/'.(int) $score, ['reason' => $this->reason() ?? '', 'userId' => $target->getKey()]);
         if ($response->notFound()) {
             return $this->back($target, 'error', 'That score is already gone.');
         }
