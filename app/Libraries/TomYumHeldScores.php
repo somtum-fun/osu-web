@@ -30,9 +30,6 @@ class TomYumHeldScores
 
     private const RULESETS = [0 => 'osu!', 1 => 'taiko', 2 => 'catch', 3 => 'mania'];
 
-    /** @var array<int, bool> score id => held, per request */
-    private static array $held = [];
-
     private static ?bool $ready = null;
 
     public static function ready(): bool
@@ -46,10 +43,11 @@ class TomYumHeldScores
             return false;
         }
 
-        return static::$held[$scoreId] ??= DB::table(static::TABLE)
+        // Remembered for this request only: Octane keeps statics between requests, and a play stops being held.
+        return request_attribute_remember("tomyum_held_score:{$scoreId}", fn () => DB::table(static::TABLE)
             ->where('score_id', $scoreId)
             ->where('status', 'held')
-            ->exists();
+            ->exists());
     }
 
     /** Whether $viewer may see a held play (its page, its replay): staff reviewing it. */

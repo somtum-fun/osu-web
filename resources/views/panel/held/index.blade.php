@@ -92,7 +92,7 @@
                             @endif
                             <th style="width: 95px">held</th>
                             <th style="min-width: 130px">player</th>
-                            <th style="min-width: 230px">play</th>
+                            <th style="min-width: 220px">play</th>
                             <th>why</th>
                             <th style="width: 110px">{{ $waiting ? 'decide' : 'decided' }}</th>
                         </tr>
@@ -120,7 +120,7 @@
                                         @if ((int) $row->user_warnings > 0) · <span class="tomyum-panel__pill tomyum-panel__pill--bad">restricted</span>@endif
                                     </div>
                                 </td>
-                                <td style="min-width: 230px; max-width: 420px">
+                                <td style="min-width: 220px; max-width: 320px">
                                     @if ($row->score_missing)
                                         <span class="tomyum-panel__muted">{{ $row->map }} (the play is gone)</span>
                                     @else
@@ -151,7 +151,7 @@
                                         @endif
                                     </div>
                                 </td>
-                                <td style="min-width: 160px; max-width: 280px">
+                                <td style="min-width: 140px; max-width: 220px">
                                     @foreach ($row->reasons as $why)
                                         <span class="held__reason tomyum-panel__pill tomyum-panel__pill--warn" title="{{ $why['code'] }}">{{ $why['text'] }}</span>
                                     @endforeach
@@ -203,7 +203,7 @@
                                 <th style="width: 28px"></th>
                                 <th style="width: 95px">held</th>
                                 <th style="min-width: 130px">player</th>
-                                <th style="min-width: 230px">play</th>
+                                <th style="min-width: 220px">play</th>
                                 <th>why</th>
                                 <th style="width: 110px">decide</th>
                             </tr>
