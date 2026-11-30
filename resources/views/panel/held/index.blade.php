@@ -23,10 +23,17 @@
     <style>
         .held__tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
         .held__reason { display: inline-block; margin: 0 4px 4px 0; }
-        .held__decide { display: flex; flex-direction: column; gap: 6px; min-width: 120px; }
+        .held__decide { display: flex; flex-direction: column; gap: 6px; min-width: 100px; }
         .held__bulk { position: sticky; bottom: 0; z-index: 1; background: hsl(var(--hsl-b4)); }
         .held td { vertical-align: top; }
-        .held__name { overflow-wrap: anywhere; }
+        .held__name, .held__nowrap { white-space: nowrap; }
+        @media (max-width: 899px) {
+            .held__name { white-space: normal; overflow-wrap: anywhere; }
+            /* Phones: the bulk bar sits after the list (pinned, it covered half the screen); forms are one column. */
+            .held__bulk { position: static; }
+            .held form.tomyum-panel__row { align-items: stretch !important; }
+            .held form.tomyum-panel__row > button, .held form.tomyum-panel__row > a { align-self: flex-start; }
+        }
     </style>
     <div class="osu-page osu-page--admin tomyum-panel cg-evidence held">
         <div class="tomyum-panel__card">
@@ -83,11 +90,10 @@
                                 <th style="width: 28px"><input type="checkbox" class="js-held-all" title="Tick every play on this page"></th>
                             @endif
                             <th style="width: 95px">held</th>
-                            <th style="width: 120px">player</th>
+                            <th style="min-width: 130px">player</th>
                             <th style="min-width: 230px">play</th>
-                            <th style="width: 75px">would be</th>
                             <th>why</th>
-                            <th style="width: 130px">{{ $waiting ? 'decide' : 'decided' }}</th>
+                            <th style="width: 110px">{{ $waiting ? 'decide' : 'decided' }}</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -109,7 +115,7 @@
                                         <span class="tomyum-panel__muted">#{{ $row->user_id }}</span>
                                     @endif
                                     <div class="tomyum-panel__hint">
-                                        <a href="{{ $query(['player' => (string) $row->user_id, 'before' => null]) }}">only theirs</a>
+                                        <a class="held__nowrap" href="{{ $query(['player' => (string) $row->user_id, 'before' => null]) }}">only theirs</a>
                                         @if ((int) $row->user_warnings > 0) · <span class="tomyum-panel__pill tomyum-panel__pill--bad">restricted</span>@endif
                                     </div>
                                 </td>
@@ -125,6 +131,13 @@
                                             · {{ number_format((int) $row->max_combo) }}x
                                             @if ($row->stars !== null) · {{ number_format((float) $row->stars, 2) }}★ @endif
                                         </div>
+                                        <div>
+                                            @if ($row->would_be_pp !== null)
+                                                <strong>{{ number_format((float) $row->would_be_pp, 0) }}pp</strong> <span class="tomyum-panel__hint">if approved</span>
+                                            @else
+                                                <span class="tomyum-panel__hint">no pp if approved</span>
+                                            @endif
+                                        </div>
                                     @endif
                                     <div class="tomyum-panel__row" style="gap: 6px; flex-wrap: wrap; margin-top: 6px">
                                         @if (!$row->score_missing && $row->has_replay)
@@ -136,13 +149,6 @@
                                             <a class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" href="{{ route('panel.gmt.circleguard.index', ['player' => $row->user_id]) }}" title="circleguard's checks on this player"><i class="fas fa-shield-alt"></i>Checks</a>
                                         @endif
                                     </div>
-                                </td>
-                                <td>
-                                    @if ($row->would_be_pp !== null)
-                                        <strong>{{ number_format((float) $row->would_be_pp, 0) }}pp</strong>
-                                    @else
-                                        <span class="tomyum-panel__muted">none</span>
-                                    @endif
                                 </td>
                                 <td style="min-width: 160px; max-width: 280px">
                                     @foreach ($row->reasons as $why)
