@@ -482,7 +482,8 @@ Route::group(['middleware' => ['web']], function () {
     // (p/verify?u=<name>&reason=bancho&ch=<client hash>): the same page, which reads ch.
     Route::get('p/verify', 'ClientVerificationsController@create')->name('client-verifications.legacy');
     // TomYum: what old stable builds open for "register": how to make an account in the game.
-    Route::get('p/register', 'UsersController@create')->name('users.create.legacy');
+    // TomYum: only old (2008-2015) clients' "create account" link opens this: a page aimed at them.
+    Route::get('p/register', 'UsersController@createLegacy')->name('users.create.legacy');
     Route::get('register', 'UsersController@create')->name('users.create.short');
 
     Route::resource('comments', 'CommentsController', ['except' => ['create', 'edit']]);

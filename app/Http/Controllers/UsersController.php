@@ -127,6 +127,16 @@ class UsersController extends Controller
         return ext_view('users.create');
     }
 
+    // TomYum: old (2008-2015) clients' "create account" link (p/register): they can't make one, so say where to.
+    public function createLegacy()
+    {
+        if ($GLOBALS['cfg']['osu']['user']['registration_mode']['web']) {
+            return $this->create();
+        }
+
+        return ext_view('users.register_in_game', ['legacyClient' => true]);
+    }
+
     public function disabled()
     {
         return ext_view('users.disabled');
