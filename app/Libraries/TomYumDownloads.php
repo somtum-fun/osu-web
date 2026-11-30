@@ -80,4 +80,25 @@ class TomYumDownloads
     {
         return $bytes === null ? '' : number_format($bytes / 1048576, 1).' MB';
     }
+
+    /**
+     * The website's Somtum.Client download per stream: [stream => ['url', 'kind' => setup|exe|zip, 'size' => ?int]],
+     * the installer first (it downloads the rest itself), then the bare exe, then the zip.
+     */
+    public static function stableClient(array $manifest): array
+    {
+        $ret = [];
+        foreach (['stable40', 'cuttingedge'] as $stream) {
+            $entry = $manifest['stable_client'][$stream] ?? null;
+            foreach (['setup', 'exe', 'zip'] as $kind) {
+                $file = $kind === 'zip' ? $entry : ($entry[$kind] ?? null);
+                if (is_array($file) && is_string($file['url'] ?? null) && $file['url'] !== '') {
+                    $ret[$stream] = ['url' => $file['url'], 'kind' => $kind, 'size' => is_int($file['size'] ?? null) ? $file['size'] : null];
+                    break;
+                }
+            }
+        }
+
+        return $ret;
+    }
 }

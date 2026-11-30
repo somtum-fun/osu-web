@@ -170,6 +170,8 @@ return [
                 'platforms' => 'Windows, and Linux through osu-winello (no macOS)',
                 'stable40' => 'Stable',
                 'cuttingedge' => 'Cutting Edge',
+                'size_setup' => 'Installer, ~:size MB',
+                'size_zip' => 'Zip, ~:size MB',
             ],
 
             'patcher' => [

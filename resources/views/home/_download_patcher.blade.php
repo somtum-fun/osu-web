@@ -12,8 +12,8 @@
         @endif
     </div>
     <div class="download-page__stable-client">
-    @foreach ($stableClient as $stream => $url)
-        <a class="btn-osu-big btn-osu-big--download btn-osu-big--download-stable" href="{{ $url }}">
+    @foreach ($stableClient as $stream => $file)
+        <a class="btn-osu-big btn-osu-big--download btn-osu-big--download-stable" href="{{ $file['url'] }}">
             <div class="btn-osu-big__content">
                 <div class="btn-osu-big__left">
                     <div>
@@ -21,6 +21,10 @@
                             {{ $tyT("stable_client.{$stream}") }}
                         </div>
                         {{ $tyT('stable_client.platforms') }}
+                        @if ($file['kind'] !== 'exe' && $file['size'] !== null)
+                            {{-- The installer (it downloads the rest itself) or, without one, the whole zip. --}}
+                            <br>{{ $tyT("stable_client.size_{$file['kind']}", ['size' => max(1, (int) round($file['size'] / 1048576))]) }}
+                        @endif
                     </div>
                 </div>
                 <span class="btn-osu-big__icon">
