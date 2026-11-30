@@ -51,12 +51,27 @@ class HeldScoresController extends Controller
             'reason' => $reason,
             'reasons' => TomYumHeldScores::reasonCodes(),
             'rows' => $page['rows'],
+            // Stable Relax/Autopilot plays held on the game server only (no website copy), on the waiting tab.
+            'serverRows' => $status === 'held' && $reason === null && ($name === null || $player !== null)
+                ? TomYumHeldScores::serverOnly(Auth::user(), $player?->getKey())
+                : [],
             'next' => $page['next'],
             'problem' => $name !== null && $player === null ? "There's no player called \"{$name}\"." : null,
         ]);
     }
 
     public function decide(string $score)
+    {
+        return $this->decideOne('/held-scores/'.(int) $score, "play #{$score}");
+    }
+
+    /** A held play only the game server has (stable Relax/Autopilot), by its id there. */
+    public function decideServer(string $score)
+    {
+        return $this->decideOne('/held-scores/tomyum/'.(int) $score, "game server play #{$score}");
+    }
+
+    private function decideOne(string $path, string $what)
     {
         $action = Request::input('action');
         if (!in_array($action, ['approve', 'reject'], true)) {
@@ -67,7 +82,7 @@ class HeldScoresController extends Controller
             return $this->back('error', 'Give a reason to reject a play.');
         }
 
-        $response = $this->tomyum()->post('/held-scores/'.(int) $score."/{$action}", ['reason' => $reason ?? '']);
+        $response = $this->tomyum()->post("{$path}/{$action}", ['reason' => $reason ?? '']);
         if ($response->notFound()) {
             return $this->back('error', 'That play is no longer held (someone else decided, or it expired).');
         }
@@ -76,31 +91,32 @@ class HeldScoresController extends Controller
         }
 
         return $this->back('success', $action === 'approve'
-            ? "Approved play #{$score}: it's shown now, with its pp."
-            : "Rejected play #{$score}: it's removed.");
+            ? "Approved {$what}: it's shown now, with its pp."
+            : "Rejected {$what}: it's removed.");
     }
 
     public function bulk()
     {
         $action = Request::input('action');
         $ids = array_values(array_unique(array_filter(array_map('intval', (array) Request::input('ids', [])), fn ($id) => $id > 0)));
+        $serverIds = array_values(array_unique(array_filter(array_map('intval', (array) Request::input('tomyum_ids', [])), fn ($id) => $id > 0)));
         $reason = presence(trim((string) Request::input('reason')));
-        if (!in_array($action, ['approve', 'reject'], true) || $ids === []) {
+        if (!in_array($action, ['approve', 'reject'], true) || ($ids === [] && $serverIds === [])) {
             return $this->back('error', 'Tick some plays and pick approve or reject.');
         }
-        if (count($ids) > static::MAX_BULK) {
+        if (count($ids) + count($serverIds) > static::MAX_BULK) {
             return $this->back('error', 'At most '.static::MAX_BULK.' plays at once.');
         }
         if ($action === 'reject' && $reason === null) {
             return $this->back('error', 'Give a reason to reject plays.');
         }
 
-        $response = $this->tomyum()->post('/held-scores/bulk', ['ids' => $ids, 'action' => $action, 'reason' => $reason ?? '']);
+        $response = $this->tomyum()->post('/held-scores/bulk', ['ids' => $ids, 'tomyumIds' => $serverIds, 'action' => $action, 'reason' => $reason ?? '']);
         if (!$response->successful()) {
             return $this->back('error', "The game server refused it (HTTP {$response->status()}).");
         }
         $done = $response->json('done') ?? count($ids);
-        $skipped = count($ids) - (int) $done;
+        $skipped = count($ids) + count($serverIds) - (int) $done;
 
         return $this->back('success', ($action === 'approve' ? 'Approved' : 'Rejected')." {$done} play(s)"
             .($skipped > 0 ? " ({$skipped} were no longer held)" : '').'.');

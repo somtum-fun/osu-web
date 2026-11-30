@@ -176,6 +176,68 @@ class TomYumHeldScores
         return $codes;
     }
 
+    /**
+     * Held plays only the game server has: stable Relax/Autopilot plays aren't copied to the website, so they have no row
+     * in the table. Asked from TomYum (its list of every held play; the ones without a website id). Empty when it can't
+     * be reached.
+     *
+     * @return list<object>
+     */
+    public static function serverOnly(?User $actor, ?int $userId): array
+    {
+        try {
+            $response = (new TomYumAdmin($actor))->get('/held-scores', array_filter(['userId' => $userId, 'limit' => 200], fn ($v) => $v !== null));
+        } catch (\Throwable $e) {
+            log_error($e);
+
+            return [];
+        }
+        if (!$response->successful()) {
+            return [];
+        }
+
+        $field = fn (array $item, string $camel, string $snake) => $item[$camel] ?? $item[$snake] ?? null;
+        $rows = [];
+        foreach ($response->json('items') ?? [] as $item) {
+            if (!is_array($item) || $field($item, 'id', 'id') !== null || $field($item, 'tomyumScoreId', 'tomyum_score_id') === null) {
+                continue;
+            }
+            $rows[] = (object) [
+                'tomyum_score_id' => (int) $field($item, 'tomyumScoreId', 'tomyum_score_id'),
+                'user_id' => (int) $field($item, 'userId', 'user_id'),
+                'beatmap_id' => (int) $field($item, 'beatmapId', 'beatmap_id'),
+                'mode' => $field($item, 'mode', 'mode'),
+                'mods' => $field($item, 'mods', 'mods'),
+                'score' => $field($item, 'score', 'score'),
+                'accuracy' => $field($item, 'accuracy', 'accuracy'),
+                'would_be_pp' => $field($item, 'wouldBePp', 'would_be_pp'),
+                'reasons' => array_values(array_filter(array_map(
+                    fn ($r) => is_array($r) ? ['code' => (string) ($r['code'] ?? ''), 'text' => (string) ($r['text'] ?? $r['code'] ?? '')] : null,
+                    (array) ($field($item, 'reasons', 'reasons') ?? []),
+                ))),
+                'held_at' => $field($item, 'heldAt', 'held_at'),
+            ];
+        }
+        if ($rows === []) {
+            return [];
+        }
+
+        $users = DB::table('phpbb_users')->whereIn('user_id', array_column($rows, 'user_id'))->pluck('username', 'user_id');
+        $maps = DB::table('osu_beatmaps AS b')->leftJoin('osu_beatmapsets AS bs', 'bs.beatmapset_id', '=', 'b.beatmapset_id')
+            ->whereIn('b.beatmap_id', array_column($rows, 'beatmap_id'))
+            ->get(['b.beatmap_id', 'b.version', 'bs.artist', 'bs.title'])->keyBy('beatmap_id');
+        foreach ($rows as $row) {
+            $row->username = $users[$row->user_id] ?? null;
+            $map = $maps[$row->beatmap_id] ?? null;
+            $row->map = $map === null
+                ? "beatmap #{$row->beatmap_id}"
+                : (presence($map->artist) === null ? '' : "{$map->artist} - ")."{$map->title} [{$map->version}]";
+            $row->mods = is_array($row->mods) ? implode('', $row->mods) : (string) ($row->mods ?? '');
+        }
+
+        return $rows;
+    }
+
     private static function describe(object $row): object
     {
         $data = json_decode((string) ($row->score_data ?? ''), true) ?? [];

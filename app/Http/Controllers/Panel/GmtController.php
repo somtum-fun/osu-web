@@ -450,6 +450,10 @@ class GmtController extends Controller
         if ($until !== null && $until->isPast()) {
             return null;
         }
+        // TomYum keeps the end as the midnight after the last allowed day: show that day.
+        if ($until !== null && $until->format('H:i:s') === '00:00:00') {
+            $until = $until->copy()->subSecond();
+        }
 
         return [
             'since' => Carbon::parse($row->ac_exempt_at, 'UTC'),

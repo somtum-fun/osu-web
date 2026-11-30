@@ -79,9 +79,10 @@
             <div class="tomyum-panel__card"><p class="tomyum-panel__hint">The held scores table isn't there yet (osu-web migration 2026_12_01_000001).</p></div>
         @elseif ($problem !== null)
             <div class="tomyum-panel__card"><p class="tomyum-panel__hint">{{ $problem }}</p></div>
-        @elseif (count($rows) === 0)
+        @elseif (count($rows) === 0 && count($serverRows) === 0)
             <div class="tomyum-panel__card"><p class="tomyum-panel__hint">{{ $waiting ? 'Nothing waiting for review.' : 'Nothing here.' }}</p></div>
         @else
+            @if (count($rows) > 0)
             <div class="tomyum-panel__card">
                 <table class="tomyum-panel__table">
                     <thead>
@@ -189,6 +190,80 @@
                     <p style="margin-top: 12px"><a class="btn-osu-big btn-osu-big--rounded-thin btn-osu-big--panel-secondary" href="{{ $query(['before' => $next]) }}">Next page</a></p>
                 @endif
             </div>
+            @endif
+
+            @if (count($serverRows) > 0)
+                {{-- Stable Relax/Autopilot plays: held on the game server only (they aren't copied to the website). --}}
+                <div class="tomyum-panel__card">
+                    <h2><i class="fas fa-server"></i>Relax / Autopilot plays <span class="tomyum-panel__badge">{{ count($serverRows) }}</span></h2>
+                    <p class="tomyum-panel__hint">Stable Relax and Autopilot plays live on the game server only, so they're listed from there.</p>
+                    <table class="tomyum-panel__table">
+                        <thead>
+                            <tr>
+                                <th style="width: 28px"></th>
+                                <th style="width: 95px">held</th>
+                                <th style="min-width: 130px">player</th>
+                                <th style="min-width: 230px">play</th>
+                                <th>why</th>
+                                <th style="width: 110px">decide</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($serverRows as $row)
+                                <tr>
+                                    <td><input type="checkbox" name="tomyum_ids[]" value="{{ $row->tomyum_score_id }}" form="held-bulk" class="js-held-one"></td>
+                                    <td>@if ($row->held_at !== null){!! timeago(Carbon\Carbon::parse($row->held_at, 'UTC')) !!}@endif</td>
+                                    <td>
+                                        @if ($row->username !== null)
+                                            <a class="held__name" href="{{ route('panel.gmt.users.show', ['user' => $row->user_id]) }}">{{ $row->username }}</a>
+                                        @else
+                                            <span class="tomyum-panel__muted">#{{ $row->user_id }}</span>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        {{ $row->map }}
+                                        <div class="tomyum-panel__hint">
+                                            {{ $row->mode }} · {{ $row->mods !== '' ? '+'.$row->mods : 'NM' }}
+                                            @if ($row->accuracy !== null) · {{ number_format((float) $row->accuracy * ((float) $row->accuracy <= 1 ? 100 : 1), 2) }}% @endif
+                                            @if ($row->score !== null) · {{ number_format((int) $row->score) }} @endif
+                                            · game server #{{ $row->tomyum_score_id }}
+                                        </div>
+                                        <div>
+                                            @if ($row->would_be_pp !== null)
+                                                <strong>{{ number_format((float) $row->would_be_pp, 0) }}pp</strong> <span class="tomyum-panel__hint">if approved</span>
+                                            @endif
+                                        </div>
+                                    </td>
+                                    <td>
+                                        @foreach ($row->reasons as $why)
+                                            <span class="held__reason tomyum-panel__pill tomyum-panel__pill--warn" title="{{ $why['code'] }}">{{ $why['text'] }}</span>
+                                        @endforeach
+                                    </td>
+                                    <td>
+                                        <div class="held__decide">
+                                            <form method="POST" action="{{ route('panel.gmt.held.decide-server', ['score' => $row->tomyum_score_id]) }}">
+                                                @csrf
+                                                <input type="hidden" name="action" value="approve">
+                                                <input type="hidden" name="back" value="{{ $here }}">
+                                                <button class="btn-osu-big btn-osu-big--rounded-small" type="submit" style="width: 100%"><i class="fas fa-check"></i>Approve</button>
+                                            </form>
+                                            <form method="POST" action="{{ route('panel.gmt.held.decide-server', ['score' => $row->tomyum_score_id]) }}">
+                                                @csrf
+                                                <input type="hidden" name="action" value="reject">
+                                                <input type="hidden" name="back" value="{{ $here }}">
+                                                <input type="hidden" name="reason">
+                                                <button class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--danger" type="submit" style="width: 100%"
+                                                    data-panel-ask="Reject this play? It's removed for good, with its replay." data-panel-field="reason" data-panel-required data-panel-confirm="Reject" data-panel-danger
+                                                ><i class="fas fa-times"></i>Reject</button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
 
             @if ($waiting)
                 <form id="held-bulk" method="POST" action="{{ route('panel.gmt.held.bulk') }}" class="tomyum-panel__card held__bulk">
