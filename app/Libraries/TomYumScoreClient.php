@@ -52,7 +52,7 @@ class TomYumScoreClient
      *
      * TomYum's kind wins: rebuilt legacy clients carry "somtum" in their version too. Without a kind it is worked
      * out the same way, legacy first: a 2008-2015 build (b337, b1844.test, b20140909.11cuttingedge) is legacy,
-     * labelled with its year when the name has a date; then "somtum" means Somtum.Client (b20261118.1somtum17 =
+     * labelled with its year when the name has a date; then "somtum" means our stable client, Somtum.Client, shown as "Stable client" (b20261118.1somtum17 =
      * stable40, b20261118somtum17cuttingedge = cuttingedge); anything else is plain stable.
      */
     public static function stable(?string $build, ?string $kind = null): array
@@ -73,7 +73,7 @@ class TomYumScoreClient
 
         return match ($kind) {
             'somtum-client' => [
-                'name' => 'Somtum.Client',
+                'name' => 'Stable client',
                 'build' => $build.' · '.(str_ends_with(strtolower($build), 'cuttingedge') ? 'cuttingedge' : 'stable40'),
             ],
             'legacy' => ['name' => $year === null ? 'Legacy' : "Legacy ({$year})", 'build' => $build],
