@@ -26,6 +26,8 @@
                     <h2><i class="fas fa-id-card"></i>{{ $target->username }} <span class="tomyum-panel__muted">#{{ $userId }}</span></h2>
                     <div class="tomyum-panel__row" style="gap: 8px">
                         <a class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" href="{{ route('panel.gmt.chat', ['user' => $userId]) }}"><i class="fas fa-comments"></i>Chat log</a>
+                        {{-- TomYum: circleguard's checks on their plays, with the evidence. --}}
+                        <a class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" href="{{ route('panel.gmt.circleguard.index', ['player' => $userId]) }}"><i class="fas fa-shield-alt"></i>circleguard</a>
                         @if (App\Http\Controllers\Panel\Controller::canUseAdmin(Auth::user()))
                             <a class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" href="{{ route('panel.admin.users.show', ['user' => $userId]) }}"><i class="fas fa-cog"></i>Admin page</a>
                         @endif

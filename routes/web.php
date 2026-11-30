@@ -154,6 +154,10 @@ Route::group(['middleware' => ['web']], function () {
             Route::post('registrations/settings', 'RegistrationsController@settings')->name('registrations.settings');
             Route::post('registrations/update-lists', 'RegistrationsController@updateLists')->name('registrations.update-lists');
             Route::post('users/{user}/appeal-cooldown', 'GmtController@appealCooldown')->name('users.appeal-cooldown');
+            // TomYum: circleguard's checks on a player's plays, and one check's evidence (kept by the game server's plugin).
+            Route::get('circleguard', 'CircleguardController@index')->name('circleguard.index');
+            Route::get('circleguard/{check}', 'CircleguardController@show')->name('circleguard.show')->where('check', '[0-9]+');
+            Route::get('circleguard/{check}/image.png', 'CircleguardController@image')->name('circleguard.image')->where('check', '[0-9]+');
         });
 
         // The Tournament Committee: live matches, and the admin's banners and badges pages.
