@@ -24,6 +24,7 @@
             ['Chat log', 'panel.gmt.chat', ['panel.gmt.chat']],
             ['Sign-ups', 'panel.gmt.registrations.index', ['panel.gmt.registrations.']],
             ['circleguard', 'panel.gmt.circleguard.index', ['panel.gmt.circleguard.']], // TomYum
+            ['Held scores', 'panel.gmt.held.index', ['panel.gmt.held.']], // TomYum
         ]],
         // The Tournament Committee: live matches, and the banners and badges pages (also the admin's).
         'tc' => ['TC', 'panel.tc.index', PanelController::canUseTc($user), [

@@ -317,7 +317,9 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
             // we still want to filter by `unix_updated_at` to make the query efficient (is in the PK).
             ->where('unix_updated_at', '>', $minTime->getTimestamp())
             // ensure correct partition in production
-            ->where('preserve', '>=', 0);
+            ->where('preserve', '>=', 0)
+            // TomYum: plays held for staff review aren't shown until they're approved.
+            ->tap(fn (Builder $q) => \App\Libraries\TomYumHeldScores::excludeHeld($q));
     }
 
     public function scopeVisibleUsers(Builder $query): Builder

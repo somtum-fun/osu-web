@@ -158,6 +158,12 @@ Route::group(['middleware' => ['web']], function () {
             Route::get('circleguard', 'CircleguardController@index')->name('circleguard.index');
             Route::get('circleguard/{check}', 'CircleguardController@show')->name('circleguard.show')->where('check', '[0-9]+');
             Route::get('circleguard/{check}/image.png', 'CircleguardController@image')->name('circleguard.image')->where('check', '[0-9]+');
+            // TomYum: plays kept back for review, and the per-player client exception.
+            Route::get('held', 'HeldScoresController@index')->name('held.index');
+            Route::post('held/bulk', 'HeldScoresController@bulk')->name('held.bulk');
+            Route::post('held/{score}', 'HeldScoresController@decide')->name('held.decide')->where('score', '[0-9]+');
+            Route::post('users/{user}/client-exempt', 'GmtController@clientExempt')->name('users.client-exempt');
+            Route::post('users/{user}/client-exempt/remove', 'GmtController@clientExemptRemove')->name('users.client-exempt.remove');
         });
 
         // The Tournament Committee: live matches, and the admin's banners and badges pages.

@@ -141,6 +141,8 @@ class GmtController extends Controller
             'scores' => $scores->successful() ? $scores->json() : [],
             'scoresError' => $scores->successful() ? null : "Couldn't load scores from the game server (HTTP {$scores->status()}).",
             'clientSession' => $clientSession->successful() ? $clientSession->json() : null,
+            // TomYum: the client exception (tomyum_account_flags.ac_exempt_*), as TomYum wrote it.
+            'clientExempt' => static::clientExemptState($target),
             'entries' => $entries,
             'actors' => BnController::actorNames($entries),
         ]);
@@ -386,6 +388,75 @@ class GmtController extends Controller
         $this->history($target, UserAccountHistory::TYPES['silence'], "Silence lifted: {$reason}", 0);
 
         return $this->done($target, 'user.unsilence', "Lifted {$target->username}'s silence: {$reason}", 'Silence lifted.');
+    }
+
+    /**
+     * TomYum: lets a player play without the client anti-cheat, for a while or until lifted. The server's own checks
+     * still apply. The game server stores it and writes the staff log; this only asks it.
+     */
+    public function clientExempt(string $user)
+    {
+        $target = $this->moderatable($user);
+        $reason = $this->reason();
+        if ($reason === null) {
+            return $this->back($target, 'error', 'Give a reason.');
+        }
+        $until = presence(trim((string) Request::input('until')));
+        if ($until !== null) {
+            try {
+                $until = Carbon::createFromFormat('Y-m-d', $until)->endOfDay();
+            } catch (\Throwable) {
+                return $this->back($target, 'error', 'Pick a valid end date.');
+            }
+            if (!$until->isFuture()) {
+                return $this->back($target, 'error', 'The end date has to be in the future.');
+            }
+        }
+
+        $response = $this->tomyum()->post("/users/{$target->getKey()}/allow-without-ac", [
+            'until' => $until?->toDateString(),
+            'reason' => $reason,
+        ]);
+        if (!$response->successful()) {
+            return $this->back($target, 'error', "The game server refused it (HTTP {$response->status()}).");
+        }
+
+        return $this->back($target, 'success', "{$target->username} may now play without the client anti-cheat"
+            .($until === null ? ' until it is lifted.' : " until {$until->toDateString()}.").' Server checks still apply.');
+    }
+
+    public function clientExemptRemove(string $user)
+    {
+        $target = $this->moderatable($user);
+        $response = $this->tomyum()->delete("/users/{$target->getKey()}/allow-without-ac", ['reason' => $this->reason() ?? '']);
+        if (!$response->successful() && !$response->notFound()) {
+            return $this->back($target, 'error', "The game server refused it (HTTP {$response->status()}).");
+        }
+
+        return $this->back($target, 'success', "{$target->username} needs the client anti-cheat again (from their next login).");
+    }
+
+    /** @return ?array{since: Carbon, until: ?Carbon, reason: ?string, by: ?User} the player's client exception now, or null */
+    private static function clientExemptState(User $target): ?array
+    {
+        if (!\Schema::hasColumn('tomyum_account_flags', 'ac_exempt_at')) {
+            return null;
+        }
+        $row = \DB::table('tomyum_account_flags')->where('user_id', $target->getKey())->first(['ac_exempt_at', 'ac_exempt_until', 'ac_exempt_reason', 'ac_exempt_by']);
+        if ($row?->ac_exempt_at === null) {
+            return null;
+        }
+        $until = $row->ac_exempt_until === null ? null : Carbon::parse($row->ac_exempt_until, 'UTC');
+        if ($until !== null && $until->isPast()) {
+            return null;
+        }
+
+        return [
+            'since' => Carbon::parse($row->ac_exempt_at, 'UTC'),
+            'until' => $until,
+            'reason' => $row->ac_exempt_reason,
+            'by' => $row->ac_exempt_by === null ? null : User::find($row->ac_exempt_by),
+        ];
     }
 
     public function removeScore(string $user, string $score)

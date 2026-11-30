@@ -182,6 +182,52 @@
                     </form>
                 @endif
             </div>
+
+            {{-- TomYum: a per-player exception to the client anti-cheat (the game server's own checks still run). --}}
+            <div class="tomyum-panel__card">
+                <h2>
+                    <i class="fas fa-user-shield"></i>Allow playing without the client anti-cheat
+                    @if ($clientExempt !== null)
+                        <span class="tomyum-panel__badge tomyum-panel__badge--warn">ALLOWED</span>
+                    @endif
+                </h2>
+                <p class="tomyum-panel__hint">
+                    For a player whose setup can't run the client anti-cheat. They can log in without it; server checks still apply
+                    as normal, and their plays go live unless one of those checks holds them for review. Not the same as the
+                    circleguard whitelist. Takes effect from their next login, and goes in the staff log.
+                </p>
+                @if ($clientExempt !== null)
+                    <p>
+                        Allowed {!! timeago($clientExempt['since']) !!}@if ($clientExempt['by'] !== null) by {{ $clientExempt['by']->username }}@endif,
+                        {{ $clientExempt['until'] === null ? 'until lifted' : 'until '.$clientExempt['until']->toDateString() }}.
+                        @if ($clientExempt['reason'] !== null)
+                            <span class="tomyum-panel__hint">Reason: {{ $clientExempt['reason'] }}</span>
+                        @endif
+                    </p>
+                    <form method="POST" action="{{ route('panel.gmt.users.client-exempt.remove', ['user' => $userId]) }}" class="tomyum-panel__row">
+                        @csrf
+                        <label class="input-container tomyum-panel__field">
+                            <span class="input-container__label">Reason for lifting it (optional)</span>
+                            <input class="input-text" type="text" name="reason" maxlength="255">
+                        </label>
+                        <button class="btn-osu-big btn-osu-big--rounded-thin" type="submit">Require it again</button>
+                    </form>
+                @else
+                    <form method="POST" action="{{ route('panel.gmt.users.client-exempt', ['user' => $userId]) }}" class="tomyum-panel__row"
+                        onsubmit="return confirm({{ json_encode('Let '.$target->username.' play without the client anti-cheat?') }})">
+                        @csrf
+                        <label class="input-container tomyum-panel__field" style="flex: 0 1 190px">
+                            <span class="input-container__label">Until (empty: until lifted)</span>
+                            <input class="input-text" type="date" name="until" min="{{ Carbon\Carbon::tomorrow()->toDateString() }}">
+                        </label>
+                        <label class="input-container tomyum-panel__field">
+                            <span class="input-container__label">Reason</span>
+                            <input class="input-text" type="text" name="reason" required maxlength="255">
+                        </label>
+                        <button class="btn-osu-big btn-osu-big--rounded-thin" type="submit">Allow</button>
+                    </form>
+                @endif
+            </div>
         @endif
 
         @include('panel._client_session')

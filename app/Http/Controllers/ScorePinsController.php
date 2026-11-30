@@ -123,6 +123,8 @@ class ScorePinsController extends Controller
         $score = Solo\Score::find($scoreId);
 
         abort_if($score === null, 422, "specified score couldn't be found");
+        // TomYum: a play held for review can't be pinned (it isn't shown).
+        abort_if(\App\Libraries\TomYumHeldScores::isHeld($score->getKey()), 422, "specified score couldn't be found");
 
         $user = \Auth::user();
 

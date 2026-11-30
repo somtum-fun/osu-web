@@ -71,6 +71,9 @@ class ScoresController extends Controller
             ])->firstOrFail();
         }
 
+        // TomYum: a play held for review: only staff (reviewing it) get its replay.
+        \App\Libraries\TomYumHeldScores::ensureVisible($score->getKey(), $currentUser);
+
         if (!is_api_request() && !from_app_url()) {
             return ujs_redirect(route('scores.show', ['score' => $score->getKey()]));
         }
@@ -268,6 +271,8 @@ class ScoresController extends Controller
             $scoreQuery->visibleUsers();
         }
         $score = $scoreQuery->whereHas('beatmap')->firstOrFail();
+        // TomYum: a play held for review isn't shown until it's approved (staff see it, to review it).
+        \App\Libraries\TomYumHeldScores::ensureVisible($score->getKey(), \Auth::user());
 
         // TomYum: a lazer Relax/Autopilot play is its mode's (TomYum's, with its pp and place): its page
         // is there. lazer's own requests (json) still get the website's score.
