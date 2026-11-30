@@ -42,19 +42,24 @@ class HeldScoresController extends Controller
             ? ['rows' => [], 'next' => null]
             : TomYumHeldScores::list($status, $player?->getKey(), $reason, presence(Request::input('before')));
 
+        // Held on the game server only (stable Relax/Autopilot): counted on the waiting tab, listed there.
+        $server = TomYumHeldScores::serverOnly(Auth::user(), null);
+        $counts = TomYumHeldScores::counts();
+        $counts['held'] += count($server);
+        $serverRows = $status === 'held' && $reason === null && ($name === null || $player !== null)
+            ? array_values(array_filter($server, fn ($row) => $player === null || $row->user_id === $player->getKey()))
+            : [];
+
         return ext_view('panel.held.index', [
             'ready' => TomYumHeldScores::ready(),
             'status' => $status,
-            'counts' => TomYumHeldScores::counts(),
+            'counts' => $counts,
             'name' => $name,
             'player' => $player,
             'reason' => $reason,
             'reasons' => TomYumHeldScores::reasonCodes(),
             'rows' => $page['rows'],
-            // Stable Relax/Autopilot plays held on the game server only (no website copy), on the waiting tab.
-            'serverRows' => $status === 'held' && $reason === null && ($name === null || $player !== null)
-                ? TomYumHeldScores::serverOnly(Auth::user(), $player?->getKey())
-                : [],
+            'serverRows' => $serverRows,
             'next' => $page['next'],
             'problem' => $name !== null && $player === null ? "There's no player called \"{$name}\"." : null,
         ]);

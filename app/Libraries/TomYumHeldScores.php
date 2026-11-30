@@ -30,6 +30,12 @@ class TomYumHeldScores
 
     private const RULESETS = [0 => 'osu!', 1 => 'taiko', 2 => 'catch', 3 => 'mania'];
 
+    /** The game server's modes: its Relax and Autopilot ones are offsets of osu!'s. */
+    private const SERVER_MODES = [
+        0 => 'osu!', 1 => 'taiko', 2 => 'catch', 3 => 'mania',
+        4 => 'Relax osu!', 5 => 'Relax taiko', 6 => 'Relax catch', 8 => 'Autopilot osu!',
+    ];
+
     private static ?bool $ready = null;
 
     public static function ready(): bool
@@ -226,6 +232,8 @@ class TomYumHeldScores
             ->get(['b.beatmap_id', 'b.version', 'bs.artist', 'bs.title'])->keyBy('beatmap_id');
         foreach ($rows as $row) {
             $row->username = $users[$row->user_id] ?? null;
+            $row->mode = static::SERVER_MODES[(int) $row->mode] ?? "mode {$row->mode}";
+            $row->accuracy = $row->accuracy === null || (float) $row->accuracy <= 0 ? null : (float) $row->accuracy;
             $map = $maps[$row->beatmap_id] ?? null;
             $row->map = $map === null
                 ? "beatmap #{$row->beatmap_id}"
