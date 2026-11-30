@@ -100,6 +100,12 @@ type ScoreJsonAttributes = {
   user_id: number;
 } & (ScoreJsonAttributesLegacyMatch | ScoreJsonAttributesSolo | ScoreJsonAttributesMultiplayer);
 
+// TomYum: the client that set a play (the score page's "Played on"); build null = not recorded.
+export interface TomYumScoreClientJson {
+  build: string | null;
+  name: string;
+}
+
 export interface ScoreJsonDefaultIncludes {
   current_user_attributes: {
     pin?: ScoreCurrentUserPinJson;
@@ -114,6 +120,7 @@ export interface ScoreJsonAvailableIncludes {
   rank_global: number;
   replay_views: number;
   room_summary: null | RoomSummary;
+  tomyum_client: TomYumScoreClientJson;
   user: UserJson;
   weight: PpWeight;
 }

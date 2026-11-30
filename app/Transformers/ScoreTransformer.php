@@ -52,6 +52,8 @@ class ScoreTransformer extends TransformerAbstract
         'scores_around',
 
         'replay_views',
+        // TomYum: the client that set the play (the score page's "Played on").
+        'tomyum_client',
     ];
 
     protected array $defaultIncludes = [
@@ -270,6 +272,11 @@ class ScoreTransformer extends TransformerAbstract
             'room_id' => $room->getKey(),
             'room_name' => $room->name,
         ]);
+    }
+
+    public function includeTomyumClient(SoloScore $score): ResourceInterface
+    {
+        return $this->primitive(\App\Libraries\TomYumScoreClient::forScore($score));
     }
 
     public function includeUser(LegacyMatch\Score|MultiplayerScoreLink|SoloScore $score)

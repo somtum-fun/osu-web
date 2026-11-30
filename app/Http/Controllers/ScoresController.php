@@ -295,6 +295,7 @@ class ScoresController extends Controller
             'rank_global',
             'replay_views',
             'room_summary',
+            'tomyum_client',
         ], $userIncludes));
 
         if (is_json_request()) {

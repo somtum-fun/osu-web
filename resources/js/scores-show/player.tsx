@@ -81,7 +81,13 @@ export default function Player(props: Props) {
           {trans('scores.show.player.played_on')}
         </span>
         <strong>
-          {props.score.legacy_score_id == null ? 'Lazer' : 'Stable'}
+          {props.score.tomyum_client == null
+            ? (props.score.legacy_score_id == null ? 'Lazer' : 'Stable')
+            : (
+              <span title={props.score.tomyum_client.build ?? 'Build not recorded'}>
+                {props.score.tomyum_client.name}
+              </span>
+            )}
           {props.score.room_summary != null && createRoomLink(props.score.room_summary)}
         </strong>
       </div>

@@ -336,6 +336,10 @@ class TomYumModeScores
             'legacy_perfect' => $perfect,
             // Stable or lazer (the score page's "Played on").
             'legacy_score_id' => ($score['stable'] ?? true) ? $score['id'] : null,
+            // The client that set it ("Played on" and its hover): the website score's build for lazer.
+            'tomyum_client' => $stable
+                ? TomYumScoreClient::stable(null)
+                : ($lazer === null ? TomYumScoreClient::lazer(null) : TomYumScoreClient::forScore($lazer)),
             'legacy_total_score' => $lazer === null ? $score['score'] : $lazer->legacy_total_score,
             'max_combo' => $score['maxCombo'],
             // Objects, not arrays, even when empty: lazer reads them as dictionaries.
