@@ -21,7 +21,7 @@ use App\Models\Solo\Score as SoloScore;
  */
 class TomYumScoreClient
 {
-    /** Stable builds from these years are the 2012-era legacy client. */
+    /** Stable builds from these years are the legacy client ("Legacy (<year>)"). */
     private const LEGACY_YEARS = [2008, 2015];
 
     public static function forScore(SoloScore $score): array
@@ -30,7 +30,9 @@ class TomYumScoreClient
             return static::lazer($score->build_id === null || $score->build_id === 0 ? null : $score->build);
         }
 
-        return static::stable(static::recordedStableBuild($score));
+        $recorded = static::recordedStableBuild($score);
+
+        return static::stable($recorded['build'] ?? null, $recorded['kind'] ?? null);
     }
 
     public static function lazer(?Build $build): array
@@ -45,39 +47,45 @@ class TomYumScoreClient
     }
 
     /**
-     * A stable play's label from the raw client build string TomYum recorded (null: not recorded).
+     * A stable play's label from the client build TomYum recorded (tomyum_score_clients; null: not recorded) and
+     * the kind it decided (somtum-client, legacy or stable).
      *
-     * Somtum.Client builds carry "somtum" (b20261118.1somtum17 = stable40, b20261118somtum17cuttingedge =
-     * cuttingedge). Legacy builds are the 2008-2015 ones (b337, b1844.test, b20140909.11cuttingedge: "cuttingedge"
-     * alone doesn't make a Somtum.Client build). Anything else is plain stable.
+     * TomYum's kind wins: rebuilt legacy clients carry "somtum" in their version too. Without a kind it is worked
+     * out the same way, legacy first: a 2008-2015 build (b337, b1844.test, b20140909.11cuttingedge) is legacy,
+     * labelled with its year when the name has a date; then "somtum" means Somtum.Client (b20261118.1somtum17 =
+     * stable40, b20261118somtum17cuttingedge = cuttingedge); anything else is plain stable.
      */
-    public static function stable(?string $version): array
+    public static function stable(?string $build, ?string $kind = null): array
     {
-        $version = presence($version);
-        if ($version === null) {
+        $build = presence($build);
+        if ($build === null) {
             return ['name' => 'Stable', 'build' => null];
         }
 
-        if (stripos($version, 'somtum') !== false) {
-            $stream = str_ends_with(strtolower($version), 'cuttingedge') ? 'cuttingedge' : 'stable40';
-
-            return ['name' => 'Somtum.Client', 'build' => "{$version} · {$stream}"];
-        }
-
-        $legacy = preg_match('/^b?(\d{4})\d{4}(?!\d)/', $version, $m) === 1
-            ? (int) $m[1] >= static::LEGACY_YEARS[0] && (int) $m[1] <= static::LEGACY_YEARS[1]
+        $year = preg_match('/^b?(\d{4})\d{4}(?!\d)/', $build, $m) === 1 ? (int) $m[1] : null;
+        $kind ??= match (true) {
+            $year !== null && $year >= static::LEGACY_YEARS[0] && $year <= static::LEGACY_YEARS[1] => 'legacy',
             // Before date-named builds: b337, b1844.test.
-            : preg_match('/^b\d{1,5}(?!\d)/', $version) === 1;
+            $year === null && preg_match('/^b\d{1,5}(?!\d)/', $build) === 1 => 'legacy',
+            stripos($build, 'somtum') !== false => 'somtum-client',
+            default => 'stable',
+        };
 
-        return ['name' => $legacy ? 'Legacy (2012)' : 'Stable', 'build' => $version];
+        return match ($kind) {
+            'somtum-client' => [
+                'name' => 'Somtum.Client',
+                'build' => $build.' · '.(str_ends_with(strtolower($build), 'cuttingedge') ? 'cuttingedge' : 'stable40'),
+            ],
+            'legacy' => ['name' => $year === null ? 'Legacy' : "Legacy ({$year})", 'build' => $build],
+            default => ['name' => 'Stable', 'build' => $build],
+        };
     }
 
-    /**
-     * The raw client build string TomYum recorded for a stable play. Not recorded yet (the TomYum side is in
-     * progress): every stable play reads as "Stable", "Build not recorded".
-     */
-    private static function recordedStableBuild(SoloScore $score): ?string
+    /** The client build and kind TomYum recorded for a stable play (new plays only; older ones have none). */
+    private static function recordedStableBuild(SoloScore $score): ?array
     {
-        return null;
+        $row = \DB::table('tomyum_score_clients')->where('score_id', $score->getKey())->first(['build', 'kind']);
+
+        return $row === null ? null : ['build' => $row->build, 'kind' => $row->kind];
     }
 }
