@@ -1076,6 +1076,13 @@ Route::group(['as' => 'api.', 'prefix' => 'api', 'middleware' => ['api', Throttl
         Route::get('me/{mode?}', 'UsersController@me')->name('me');
         //  PUT /api/v2/me/options
         Route::put('me/options', 'AccountController@updateOptions')->name('me.options');
+        // TomYum: the classic site (old-web) saves its settings pages through these, as the website does.
+        //  PUT /api/v2/me/profile
+        Route::put('me/profile', 'AccountController@update')->name('me.profile');
+        //  POST /api/v2/me/avatar
+        Route::post('me/avatar', 'AccountController@avatar')->name('me.avatar');
+        //  PUT /api/v2/users/:user/page
+        Route::put('users/{user}/page', 'UsersController@updatePage')->name('users.page.update');
         //  PUT /api/v2/me/achievements/:achievementId
         Route::put('me/achievements/{achievementId}', 'UsersController@unlockClientSideAchievement')->name('unlock-client-side-achievement');
 
