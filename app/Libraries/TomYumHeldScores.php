@@ -232,7 +232,12 @@ class TomYumHeldScores
             $row->map = $map === null
                 ? "beatmap #{$row->beatmap_id}"
                 : (presence($map->artist) === null ? '' : "{$map->artist} - ")."{$map->title} [{$map->version}]";
-            $row->mods = is_array($row->mods) ? implode('', $row->mods) : (string) ($row->mods ?? '');
+            // TomYum sends stable's mod bits; the website's way of writing them (HDDT, HDRX).
+            $row->mods = match (true) {
+                is_int($row->mods) || (is_string($row->mods) && ctype_digit($row->mods)) => implode('', app('mods')->bitsetToIds((int) $row->mods)),
+                is_array($row->mods) => implode('', $row->mods),
+                default => (string) ($row->mods ?? ''),
+            };
         }
 
         return $rows;
