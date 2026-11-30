@@ -31,23 +31,25 @@
         ['url' => route('panel.gmt.circleguard.index', ['player' => $check->user_id]), 'title' => 'circleguard: '.$check->username],
         ['title' => 'check #'.$check->id],
     ]])
-    <div class="osu-page osu-page--admin tomyum-panel">
+    @include('panel.circleguard._style')
+    <div class="osu-page osu-page--admin tomyum-panel cg-evidence">
         <div class="tomyum-panel__card">
             <div class="tomyum-panel__card-head">
-                <h2>
-                    <i class="fas fa-shield-alt"></i>{{ $check->username }}'s play
-                    <span class="tomyum-panel__pill tomyum-panel__pill--{{ $check->action === 'restricted' || $check->risk >= 40 ? 'bad' : ($check->risk >= 15 ? 'warn' : 'good') }}">risk {{ $check->risk }}/100</span>
-                    @if ($check->restrict_risk !== null)
-                        <span class="tomyum-panel__pill tomyum-panel__pill--{{ $check->restrict_risk > 0 ? 'bad' : 'info' }}">certain {{ $check->restrict_risk }}</span>
-                    @endif
-                    @if ($check->ml_probability !== null)
-                        <span class="tomyum-panel__pill tomyum-panel__pill--info">model {{ $num($check->ml_probability, 3) }}</span>
-                    @endif
-                </h2>
+                <h2><i class="fas fa-shield-alt"></i>{{ $check->username }}'s play</h2>
                 <div class="tomyum-panel__row" style="gap: 8px">
                     <a class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" href="{{ $scorePage }}"><i class="fas fa-trophy"></i>Score page</a>
                     <a class="btn-osu-big btn-osu-big--rounded-small" href="{{ $scoreDownload }}"><i class="fas fa-download"></i>This play's .osr</a>
                 </div>
+            </div>
+            <div class="cg-evidence__badges">
+                <span class="tomyum-panel__pill tomyum-panel__pill--{{ $check->action === 'restricted' || $check->risk >= 40 ? 'bad' : ($check->risk >= 15 ? 'warn' : 'good') }}">risk {{ $check->risk }}/100</span>
+                @if ($check->restrict_risk !== null)
+                    <span class="tomyum-panel__pill tomyum-panel__pill--{{ $check->restrict_risk > 0 ? 'bad' : 'info' }}">certain {{ $check->restrict_risk }}</span>
+                @endif
+                @if ($check->ml_probability !== null)
+                    <span class="tomyum-panel__pill tomyum-panel__pill--info">model {{ $num($check->ml_probability, 3) }}</span>
+                @endif
+                <span class="tomyum-panel__pill tomyum-panel__pill--{{ $check->action === 'restricted' ? 'bad' : ($check->action === 'reported' ? 'warn' : 'info') }}">{{ App\Libraries\TomYumCircleguardChecks::ACTIONS[$check->action] ?? $check->action }}</span>
             </div>
             @if ($target === null)
                 <div class="tomyum-panel__status tomyum-panel__status--error">Player #{{ $check->user_id }} isn't on this site any more.</div>
@@ -99,10 +101,10 @@
 
         @if ($reference !== null)
             <div class="tomyum-panel__card">
-                <h2>
-                    <i class="fas fa-clone"></i>{{ $reference['matched'] ? 'Copied replay' : 'Closest top play' }}
+                <h2><i class="fas fa-clone"></i>{{ $reference['matched'] ? 'Copied replay' : 'Closest top play' }}</h2>
+                <div class="cg-evidence__badges">
                     <span class="tomyum-panel__pill tomyum-panel__pill--{{ $reference['matched'] ? 'bad' : 'info' }}">{{ $num($reference['distance'], 1) }} px apart</span>
-                </h2>
+                </div>
                 <p class="tomyum-panel__hint">
                     The mean distance between the two cursors, sampled every 16 ms. A copy is under {{ $num($v['similarity']['threshold'] ?? 17, 0) }} px and got
                     (nearly) the same results, or under 10 px whatever the results.
@@ -154,7 +156,7 @@
                     moment close up (±250 ms, a dot per replay frame). Drawn when the check ran.
                 </p>
                 <a href="{{ route('panel.gmt.circleguard.image', ['check' => $check->id]) }}" target="_blank" rel="noopener">
-                    <img src="{{ route('panel.gmt.circleguard.image', ['check' => $check->id]) }}" alt="cursor path" style="max-width: 100%; height: auto; border-radius: 6px">
+                    <img class="cg-evidence__image" src="{{ route('panel.gmt.circleguard.image', ['check' => $check->id]) }}" alt="cursor path">
                 </a>
             @else
                 <p class="tomyum-panel__hint">
@@ -192,8 +194,8 @@
 
         <div class="tomyum-panel__card">
             <h2><i class="fas fa-ruler"></i>What circleguard measured</h2>
-            <table class="tomyum-panel__table">
-                <tr><td style="width: 260px">Unstable rate</td><td>{{ $num($v['unstable_rate'] ?? null) }} @if (isset($v['converted_unstable_rate']) && abs(($v['converted_unstable_rate'] ?? 0) - ($v['unstable_rate'] ?? 0)) > 0.05) (player's time {{ $num($v['converted_unstable_rate']) }}) @endif</td></tr>
+            <table class="tomyum-panel__table cg-evidence__kv">
+                <tr><td>Unstable rate</td><td>{{ $num($v['unstable_rate'] ?? null) }} @if (isset($v['converted_unstable_rate']) && abs(($v['converted_unstable_rate'] ?? 0) - ($v['unstable_rate'] ?? 0)) > 0.05) (player's time {{ $num($v['converted_unstable_rate']) }}) @endif</td></tr>
                 @if (isset($v['click_unstable_rate']))
                     <tr><td>Click unstable rate (Autopilot)</td><td>{{ $num($v['click_unstable_rate']) }}</td></tr>
                 @endif
@@ -239,16 +241,19 @@
         @if (count($histogram) > 0)
             <div class="tomyum-panel__card">
                 <h2><i class="fas fa-chart-bar"></i>Frame times</h2>
+                <details class="cg-evidence__histogram">
+                <summary class="tomyum-panel__hint">{{ array_sum($histogram) }} frames: show how far apart</summary>
                 <p class="tomyum-panel__hint">How many replay frames were how many ms apart, in the replay's own time (map time). A 60 Hz stable recording sits at 16–17 ms; with DT that's still 16–17 here (the player's time is ÷1.5).</p>
                 <table class="tomyum-panel__table" style="max-width: 640px">
                     @foreach ($histogram as $ms => $frames)
                         <tr>
-                            <td style="width: 60px; text-align: right"><code>{{ $ms }} ms</code></td>
+                            <td class="cg-evidence__bar-label" style="width: 60px; text-align: right"><code>{{ $ms }} ms</code></td>
                             <td><div style="height: 10px; border-radius: 3px; background: hsl(var(--hsl-c2, 200 60% 60%)); width: {{ max(1, round($frames / $histogramMax * 100)) }}%"></div></td>
                             <td style="width: 70px; text-align: right">{{ $frames }}</td>
                         </tr>
                     @endforeach
                 </table>
+                </details>
             </div>
         @endif
 

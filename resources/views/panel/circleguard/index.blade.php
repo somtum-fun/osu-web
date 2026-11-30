@@ -16,7 +16,8 @@
         ['url' => route('panel.gmt.circleguard.index'), 'title' => 'circleguard'],
         $player !== null ? ['title' => $player->username] : null,
     ]))])
-    <div class="osu-page osu-page--admin tomyum-panel">
+    @include('panel.circleguard._style')
+    <div class="osu-page osu-page--admin tomyum-panel cg-evidence">
         <div class="tomyum-panel__card">
             <h2><i class="fas fa-shield-alt"></i>A player's circleguard checks</h2>
             <p class="tomyum-panel__hint">
