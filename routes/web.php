@@ -387,8 +387,9 @@ Route::group(['middleware' => ['web']], function () {
         Route::group(['as' => 'beatmaps.', 'prefix' => '{beatmap}'], function () {
             Route::get('scores', 'BeatmapsController@scores')->name('scores');
             Route::get('solo-scores', 'BeatmapsController@soloScores')->name('solo-scores');
-            // TomYum: the beatmap page's pp calculator.
-            Route::get('tomyum-pp', 'BeatmapsController@tomyumPp')->name('tomyum-pp');
+            // TomYum: the beatmap page's pp calculator. Each new mod/speed mix is a difficulty calculation in the
+            // game server, so it's limited (per user, or per IP for guests); the page asks at most every 300 ms.
+            Route::get('tomyum-pp', 'BeatmapsController@tomyumPp')->name('tomyum-pp')->middleware('throttle:60,1');
             Route::post('update-owner', 'BeatmapsController@updateOwner')->name('update-owner');
         });
         Route::resource('tags', 'TagsController', ['only' => ['index']]);
