@@ -17,7 +17,7 @@ use App\Models\Solo\Score as SoloScore;
  * other or unmatched build. Stable plays: the client build TomYum recorded with the play, when it did; older plays
  * have none.
  *
- * Shape: ['name' => string, 'build' => ?string] (build null = not recorded).
+ * Shape: ['name' => string, 'build' => ?string] (build null = not recorded; the hover text).
  */
 class TomYumScoreClient
 {
@@ -45,36 +45,38 @@ class TomYumScoreClient
     }
 
     /**
-     * @param ?array{version?: ?string, stream?: ?string} $recorded the client build TomYum recorded for the play
+     * A stable play's label from the raw client build string TomYum recorded (null: not recorded).
+     *
+     * Somtum.Client builds carry "somtum" (b20261118.1somtum17 = stable40, b20261118somtum17cuttingedge =
+     * cuttingedge). Legacy builds are the 2008-2015 ones (b337, b1844.test, b20140909.11cuttingedge: "cuttingedge"
+     * alone doesn't make a Somtum.Client build). Anything else is plain stable.
      */
-    public static function stable(?array $recorded): array
+    public static function stable(?string $version): array
     {
-        $version = presence($recorded['version'] ?? null);
+        $version = presence($version);
         if ($version === null) {
             return ['name' => 'Stable', 'build' => null];
         }
 
         if (stripos($version, 'somtum') !== false) {
-            $stream = presence($recorded['stream'] ?? null);
+            $stream = str_ends_with(strtolower($version), 'cuttingedge') ? 'cuttingedge' : 'stable40';
 
-            return ['name' => 'Somtum.Client', 'build' => $stream === null ? $version : "{$version} · {$stream}"];
+            return ['name' => 'Somtum.Client', 'build' => "{$version} · {$stream}"];
         }
 
-        if (preg_match('/^b?(\d{4})\d{4}/', $version, $m) === 1) {
-            $year = (int) $m[1];
-            if ($year >= static::LEGACY_YEARS[0] && $year <= static::LEGACY_YEARS[1]) {
-                return ['name' => 'Legacy (2012)', 'build' => $version];
-            }
-        }
+        $legacy = preg_match('/^b?(\d{4})\d{4}(?!\d)/', $version, $m) === 1
+            ? (int) $m[1] >= static::LEGACY_YEARS[0] && (int) $m[1] <= static::LEGACY_YEARS[1]
+            // Before date-named builds: b337, b1844.test.
+            : preg_match('/^b\d{1,5}(?!\d)/', $version) === 1;
 
-        return ['name' => 'Stable', 'build' => $version];
+        return ['name' => $legacy ? 'Legacy (2012)' : 'Stable', 'build' => $version];
     }
 
     /**
-     * The client build TomYum recorded for a stable play. Not recorded yet (the TomYum side is in progress): every
-     * stable play reads as "Stable", "Build not recorded".
+     * The raw client build string TomYum recorded for a stable play. Not recorded yet (the TomYum side is in
+     * progress): every stable play reads as "Stable", "Build not recorded".
      */
-    private static function recordedStableBuild(SoloScore $score): ?array
+    private static function recordedStableBuild(SoloScore $score): ?string
     {
         return null;
     }
