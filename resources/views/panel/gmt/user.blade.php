@@ -232,6 +232,7 @@
 
         @include('panel._client_session')
         @include('panel._lazer_client_session')
+        @include('panel.flag_history._user')
 
         <div class="tomyum-panel__card">
             <h2><i class="fas fa-list"></i>Scores</h2>

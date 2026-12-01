@@ -145,6 +145,8 @@ class GmtController extends Controller
             'clientSession' => $clientSession->successful() ? $clientSession->json() : null,
             'lazerClient' => $lazerClient->successful() ? ($lazerClient->json() ?: null) : null,
             'lazerClientMissing' => $lazerClient->notFound(),
+            // TomYum: what the client checks reported lately (history only).
+            'flagHistory' => \App\Libraries\TomYumFlagHistory::fetch(Auth::user(), [], 10, $target->getKey()),
             // TomYum: the client exception (tomyum_account_flags.ac_exempt_*), as TomYum wrote it.
             'clientExempt' => static::clientExemptState($target),
             'entries' => $entries,

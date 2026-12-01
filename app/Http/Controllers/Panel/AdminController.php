@@ -734,6 +734,8 @@ class AdminController extends Controller
             'clientSession' => $clientSession->successful() ? $clientSession->json() : null,
             'lazerClient' => $lazerClient->successful() ? ($lazerClient->json() ?: null) : null,
             'lazerClientMissing' => $lazerClient->notFound(),
+            // TomYum: what the client checks reported lately (history only).
+            'flagHistory' => \App\Libraries\TomYumFlagHistory::fetch(Auth::user(), [], 10, $target->getKey()),
             'verifiedDevices' => DB::table('osu_user_security')->where('user_id', $target->getKey())->get()
                 ->mapWithKeys(fn ($row) => [bin2hex($row->unique_md5) => (bool) $row->verified])->all(),
             'links' => $links->successful() ? $links->json() : null,

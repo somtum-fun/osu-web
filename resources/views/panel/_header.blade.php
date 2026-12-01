@@ -25,6 +25,7 @@
             ['Sign-ups', 'panel.gmt.registrations.index', ['panel.gmt.registrations.']],
             ['circleguard', 'panel.gmt.circleguard.index', ['panel.gmt.circleguard.']], // TomYum
             ['Held scores', 'panel.gmt.held.index', ['panel.gmt.held.']], // TomYum (and the impossible ones' evidence)
+            ['Flag history', 'panel.gmt.flag-history', ['panel.gmt.flag-history']], // TomYum: history only
         ]],
         // The Tournament Committee: live matches, and the banners and badges pages (also the admin's).
         'tc' => ['TC', 'panel.tc.index', PanelController::canUseTc($user), [
