@@ -13,6 +13,9 @@
     .cg-evidence__histogram > summary { cursor: pointer; }
     .cg-evidence__image { display: block; max-width: 100%; height: auto; border-radius: 6px; }
     @media (max-width: 899px) {
+        .cg-lookup { flex-direction: column; align-items: stretch !important; }
+        .cg-lookup > label { flex: 1 1 auto !important; }
+        .cg-lookup > button { align-self: flex-start; }
         .cg-evidence .tomyum-panel__facts { grid-template-columns: 1fr; }
         .cg-evidence .tomyum-panel__card-head { flex-direction: column; align-items: stretch; }
         .cg-evidence .tomyum-panel__card-head > .tomyum-panel__row { flex-wrap: wrap; }

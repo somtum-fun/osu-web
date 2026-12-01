@@ -4,6 +4,27 @@
 // TomYum: the staff panels (BN, GMT, admin). Built from osu-web's own parts (btn-osu-big,
 // input-container/input-text, osu-switch-v2, game-mode, the page header's tabs); this is the layout
 // around them: cards, rows, tables, pills and tiles.
+// Text boxes outside an input-container (many panel forms) get the same look as inside one: osu-web defines
+// --input-bg and friends only on .input-container, so without it a box had no background or border at all.
+// Set on the page so an input-container still overrides them for its own fields.
+.osu-page--admin {
+  --input-bg: hsl(var(--hsl-b6));
+  --input-border-colour: hsl(var(--hsl-b4));
+  --input-padding: 8px 12px;
+
+  :not(.input-container) > .input-text:hover {
+    box-shadow: inset 0 0 0 2px hsl(var(--hsl-l3));
+  }
+
+  :not(.input-container) > .input-text:focus {
+    box-shadow: inset 0 0 0 2px hsl(var(--hsl-l1));
+  }
+
+  select.input-text {
+    min-height: 36px;
+  }
+}
+
 .tomyum-panel {
   display: grid;
   // One column that may shrink to the screen: a plain 1fr track grows to its widest item's min-content (a card head
@@ -699,8 +720,24 @@
   gap: 5px;
   margin-left: 20px;
 
+  // A phone: osu-web hides the header's title (and we hide its icon), so the tabs start at the left edge and
+  // scroll sideways rather than wrap when a staff member has many panels.
+  @media @mobile {
+    flex: 1 1 auto;
+    margin-left: 0;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 8px 0;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
   &__item {
     .link-plain();
+    flex: none;
     border-radius: 10000px;
     color: hsl(var(--hsl-c2));
     font-size: @font-size--normal;
@@ -1052,8 +1089,11 @@
     box-shadow: 0 0 0 2px hsl(var(--hsl-h1));
   }
 
+  // A phone: its own full-width row under the tabs.
   @media @mobile {
-    display: none;
+    margin: 0 0 10px;
+    order: 10;
+    width: 100%;
   }
 
   &__icon {
@@ -1457,5 +1497,16 @@ html:has(.tomyum-panel) {
     gap: 10px 14px;
     height: auto;
     position: static;
+  }
+}
+
+// The panels' header row on a phone: no icon (the title beside it is hidden there anyway), tabs and search wrap.
+.header-v4--panel .header-v4__row--title {
+  @media @mobile {
+    flex-wrap: wrap;
+
+    .header-v4__icon {
+      display: none;
+    }
   }
 }

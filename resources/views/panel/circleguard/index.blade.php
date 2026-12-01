@@ -26,8 +26,8 @@
                 a copied replay's original): open one to see it and act on it. Kept by the game server when the check ran; clean checks
                 are dropped after a month, the evidence after half a year or when it outgrows its space.
             </p>
-            <form method="GET" action="{{ route('panel.gmt.circleguard.index') }}" class="tomyum-panel__row" style="gap: 10px; align-items: end">
-                <label style="flex: 0 1 280px">
+            <form method="GET" action="{{ route('panel.gmt.circleguard.index') }}" class="tomyum-panel__row cg-lookup" style="gap: 10px; align-items: end">
+                <label style="flex: 0 1 280px; display: grid; gap: 4px">
                     player (name or id)
                     <input class="input-text" type="text" name="player" value="{{ $name }}" required>
                 </label>

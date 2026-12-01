@@ -52,6 +52,7 @@
             ['Menu banners', 'panel.admin.menu-banners.index', ['panel.admin.menu-banners.']],
             ['Branding', 'panel.admin.branding.index', ['panel.admin.branding.']],
             ['Beatmap mirrors', 'panel.admin.beatmap-mirrors.index', ['panel.admin.beatmap-mirrors.']], // TomYum
+            ['Anti-cheat', 'panel.admin.anticheat', ['panel.admin.anticheat', 'panel.admin.anticheat.', 'panel.admin.anticheat-killswitch']], // TomYum
             ['Staff log', 'panel.admin.log', ['panel.admin.log']],
             ['Servers', 'panel.admin.servers', ['panel.admin.servers']], // TomYum
             ['Client errors', 'panel.admin.client-errors', ['panel.admin.client-errors']], // TomYum
