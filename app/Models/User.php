@@ -2229,6 +2229,10 @@ class User extends Model implements AfterCommit, AuthenticatableContract, HasLoc
         if ($authError === null) {
             $hashes = \App\Libraries\TomYumLazerClient::hashesFrom(\Request::instance());
             $authError = $hashes === null ? null : \App\Libraries\TomYumLazerClient::refusal($user, $hashes);
+            if ($hashes !== null) {
+                // TomYum: TumThai's game files at its start (logged only; plays are checked at their score token).
+                \App\Libraries\TomYumLazerFiles::logSignIn(\Request::instance(), $user);
+            }
         }
 
         if ($authError === null) {

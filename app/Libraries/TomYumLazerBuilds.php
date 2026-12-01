@@ -89,13 +89,16 @@ class TomYumLazerBuilds
                 'allow_ranking' => true,
                 'allow_performance' => true,
             ]);
+            $files = TomYumLazerFiles::fromManifest($manifest[$key]);
+            $filesNote = $files === [] ? 'no files hashes' : count($files).' files hashes';
             if ($dryRun) {
                 $id = $build->exists ? $build->getKey() : 'new';
-                $done[] = "{$key}: {$version} {$hash} build {$id} would be {$what}";
+                $done[] = "{$key}: {$version} {$hash} build {$id} would be {$what}; {$filesNote}";
                 continue;
             }
             $build->save();
-            $done[] = "{$key}: {$version} {$hash} build {$build->getKey()} {$what}";
+            TomYumLazerFiles::record($build->getKey(), $files);
+            $done[] = "{$key}: {$version} {$hash} build {$build->getKey()} {$what}; {$filesNote}";
         }
 
         // Older releases keep counting for pp too: their plays are recorded on them from now on.

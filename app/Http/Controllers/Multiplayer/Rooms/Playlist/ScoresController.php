@@ -189,6 +189,8 @@ class ScoresController extends BaseController
         $request = \Request::instance();
         // TomYum: lazer scores come from TumThai, on a machine stable's rules let in.
         \App\Libraries\TomYumLazerClient::assertMayPlay($request, $user);
+        // TomYum: ...with its files as a release shipped them.
+        \App\Libraries\TomYumLazerFiles::assertUnchanged($request, $user, 'playlist');
 
         $scoreToken = $room->startPlay($user, $playlistItem, [
             ...$request->all(),

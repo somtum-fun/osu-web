@@ -219,6 +219,8 @@ return [
         'submission_enabled' => get_bool(env('SCORES_SUBMISSION_ENABLED')) ?? true,
         // TomYum: lazer scores only from TumThai (its X-TumThai-Client header); see App\Libraries\TomYumLazerClient.
         'tomyum_require_client' => get_bool(env('TOMYUM_LAZER_REQUIRE_CLIENT')) ?? false,
+        // TomYum: lazer scores only from TumThai's own files (files_hash); see App\Libraries\TomYumLazerFiles.
+        'tomyum_require_files' => get_bool(env('TOMYUM_LAZER_REQUIRE_FILES')) ?? false,
         'user_summary_min_id' => get_int(env('SCORES_USER_SUMMARY_MIN_ID')) ?? 4101082566,
         'leaderboard_totals_enabled' => get_bool(env('SCORES_LEADERBOARD_TOTALS_ENABLED')) ?? true,
     ],
