@@ -1100,6 +1100,9 @@ Route::group(['as' => 'api.', 'prefix' => 'api', 'middleware' => ['api', Throttl
         Route::post('me/avatar', 'AccountController@avatar')->name('me.avatar');
         //  PUT /api/v2/users/:user/page
         Route::put('users/{user}/page', 'UsersController@updatePage')->name('users.page.update');
+        //  GET|POST /api/v2/client-verifications (classic /p/verify: confirm a game client's new device)
+        Route::get('client-verifications', 'ClientVerificationsController@create')->name('client-verifications.show');
+        Route::post('client-verifications', 'ClientVerificationsController@store')->name('client-verifications.store');
         //  PUT /api/v2/me/achievements/:achievementId
         Route::put('me/achievements/{achievementId}', 'UsersController@unlockClientSideAchievement')->name('unlock-client-side-achievement');
 
