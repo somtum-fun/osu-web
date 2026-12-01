@@ -49,6 +49,10 @@
                         {{ $label }} <span class="tomyum-panel__badge">{{ $counts[$key] ?? 0 }}</span>
                     </a>
                 @endforeach
+                {{-- Refused as impossible, kept as evidence (its own page). --}}
+                <a class="btn-osu-big btn-osu-big--rounded-thin btn-osu-big--panel-secondary" href="{{ route('panel.gmt.held.evidence') }}">
+                    Impossible <span class="tomyum-panel__badge">{{ App\Libraries\TomYumScoreEvidence::counts()['open'] }}</span>
+                </a>
             </div>
             <form method="GET" action="{{ route('panel.gmt.held.index') }}" class="tomyum-panel__row" style="gap: 10px; align-items: end; flex-wrap: wrap">
                 <input type="hidden" name="status" value="{{ $status }}">

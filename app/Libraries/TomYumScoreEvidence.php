@@ -82,6 +82,98 @@ class TomYumScoreEvidence
         }
     }
 
+    /** Codes' labels for the panel's filter (stable's are the game server's). */
+    public const CODES = [
+        'lazer.accuracy' => 'Accuracy or rank doesn\'t match the hits',
+        'lazer.bonus' => 'Too many bonus hits',
+        'lazer.combo' => 'Impossible combo',
+        'lazer.counts' => 'Impossible hit counts',
+        'lazer.length' => 'Passed faster than the map',
+        'lazer.score' => 'Impossible score',
+        'lazer.speed' => 'Impossible speed setting',
+        'stable.map' => 'More than the map has room for',
+        'stable.mods' => 'Mods no client sends',
+        'stable.values' => 'Values no client sends',
+    ];
+
+    public static function ready(): bool
+    {
+        return Schema::hasTable(static::TABLE);
+    }
+
+    /** @return array{open: int, dismissed: int} */
+    public static function counts(): array
+    {
+        $counts = ['open' => 0, 'dismissed' => 0];
+        if (!static::ready()) {
+            return $counts;
+        }
+        foreach (DB::table(static::TABLE)->select('status', DB::raw('COUNT(*) AS n'))->groupBy('status')->get() as $row) {
+            $counts[$row->status] = (int) $row->n;
+        }
+
+        return $counts;
+    }
+
+    /**
+     * One page of records, newest first.
+     *
+     * @return array{rows: list<object>, next: ?int}
+     */
+    public static function list(string $status, ?int $userId, ?string $code, ?int $before, int $limit = 50): array
+    {
+        if (!static::ready()) {
+            return ['rows' => [], 'next' => null];
+        }
+        $query = DB::table(static::TABLE.' AS e')
+            ->leftJoin('osu_beatmaps AS b', 'b.beatmap_id', '=', 'e.beatmap_id')
+            ->leftJoin('osu_beatmapsets AS bs', 'bs.beatmapset_id', '=', 'b.beatmapset_id')
+            ->leftJoin('phpbb_users AS u', 'u.user_id', '=', 'e.user_id')
+            ->leftJoin('phpbb_users AS d', 'd.user_id', '=', 'e.decided_by')
+            ->where('e.status', $status)
+            ->select(['e.*', 'b.version AS diff', 'bs.artist', 'bs.title', 'u.username', 'u.user_warnings', 'd.username AS decided_by_name']);
+        if ($userId !== null) {
+            $query->where('e.user_id', $userId);
+        }
+        if ($code !== null) {
+            $query->where('e.code', $code);
+        }
+        if ($before !== null) {
+            $query->where('e.id', '<', $before);
+        }
+        $rows = $query->orderByDesc('e.id')->limit($limit + 1)->get()->map(function ($row) {
+            $row->details = array_values(array_filter((array) (json_decode((string) $row->details, true) ?? []), 'is_array'));
+            $row->map = $row->title === null
+                ? ($row->beatmap_id === null ? ($row->beatmap_md5 === null ? 'unknown map' : "map {$row->beatmap_md5}") : "beatmap #{$row->beatmap_id}")
+                : (presence($row->artist) === null ? '' : "{$row->artist} - ")."{$row->title} [{$row->diff}]";
+            $row->mods = static::mods($row);
+            $row->code_label = static::CODES[$row->code] ?? $row->code;
+
+            return $row;
+        })->all();
+
+        $next = null;
+        if (count($rows) > $limit) {
+            array_pop($rows);
+            $next = (int) end($rows)->id;
+        }
+
+        return ['rows' => $rows, 'next' => $next];
+    }
+
+    /** The mods as sent: lazer's acronyms, or stable's bits from its score line (field 13 of the colon-separated line). */
+    private static function mods(object $row): string
+    {
+        if ($row->client === 'lazer') {
+            $body = json_decode((string) $row->payload, true);
+
+            return is_array($body) ? implode('', array_column(array_filter((array) ($body['mods'] ?? []), 'is_array'), 'acronym')) : '';
+        }
+        $fields = explode(':', strtok((string) $row->payload, "\n") ?: '');
+
+        return isset($fields[13]) && ctype_digit($fields[13]) ? implode('', app('mods')->bitsetToIds((int) $fields[13])) : '';
+    }
+
     /** The TumThai build the play's token matched (TomYumLazerBuilds), when it did. */
     private static function clientInfo(?int $buildId): ?string
     {

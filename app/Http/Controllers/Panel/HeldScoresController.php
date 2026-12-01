@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Panel;
 
 use App\Libraries\TomYumHeldScores;
+use App\Libraries\TomYumScoreEvidence;
 use App\Models\User;
 use Auth;
 use Request;
@@ -125,6 +126,58 @@ class HeldScoresController extends Controller
 
         return $this->back('success', ($action === 'approve' ? 'Approved' : 'Rejected')." {$done} play(s)"
             .($skipped > 0 ? " ({$skipped} were no longer held)" : '').'.');
+    }
+
+    /** Impossible submissions kept as evidence: refused for the player, kept for staff (never approved). */
+    public function evidence()
+    {
+        $status = Request::input('status') === 'dismissed' ? 'dismissed' : 'open';
+        $name = presence(trim((string) Request::input('player')));
+        $player = $name === null ? null : (ctype_digit($name) ? User::find((int) $name) : User::lookupWithHistory($name, 'username'));
+        $code = presence(Request::input('code'));
+        $code = $code !== null && isset(TomYumScoreEvidence::CODES[$code]) ? $code : null;
+        $before = ctype_digit((string) Request::input('before')) ? (int) Request::input('before') : null;
+        $page = $name !== null && $player === null
+            ? ['rows' => [], 'next' => null]
+            : TomYumScoreEvidence::list($status, $player?->getKey(), $code, $before);
+
+        return ext_view('panel.held.evidence', [
+            'ready' => TomYumScoreEvidence::ready(),
+            'status' => $status,
+            'counts' => TomYumScoreEvidence::counts(),
+            'heldWaiting' => TomYumHeldScores::counts()['held'],
+            'name' => $name,
+            'player' => $player,
+            'code' => $code,
+            'rows' => $page['rows'],
+            'next' => $page['next'],
+            'problem' => $name !== null && $player === null ? "There's no player called \"{$name}\"." : null,
+        ]);
+    }
+
+    public function dismissEvidence(string $evidence)
+    {
+        $response = $this->tomyum()->post('/score-evidence/'.(int) $evidence.'/dismiss', ['reason' => presence(trim((string) Request::input('reason'))) ?? '']);
+        if ($response->notFound()) {
+            return $this->back('error', 'That record is gone or already dismissed.');
+        }
+        if (!$response->successful()) {
+            return $this->back('error', "The game server refused it (HTTP {$response->status()}).");
+        }
+
+        return $this->back('success', "Dismissed record #{$evidence}.");
+    }
+
+    /** A stable record's replay, from the game server (lazer refusals have none). */
+    public function evidenceReplay(string $evidence)
+    {
+        $response = $this->tomyum()->get('/score-evidence/'.(int) $evidence.'/replay');
+        abort_unless($response->successful(), 404);
+
+        return response($response->body(), 200, [
+            'Content-Type' => 'application/x-osu-replay',
+            'Content-Disposition' => 'attachment; filename="evidence-'.(int) $evidence.'.osr"',
+        ]);
     }
 
     private function back(string $type, string $message)

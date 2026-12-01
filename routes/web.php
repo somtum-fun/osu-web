@@ -163,6 +163,9 @@ Route::group(['middleware' => ['web']], function () {
             Route::post('held/bulk', 'HeldScoresController@bulk')->name('held.bulk');
             Route::post('held/{score}', 'HeldScoresController@decide')->name('held.decide')->where('score', '[0-9]+');
             Route::post('held/server/{score}', 'HeldScoresController@decideServer')->name('held.decide-server')->where('score', '[0-9]+');
+            Route::get('held/evidence', 'HeldScoresController@evidence')->name('held.evidence');
+            Route::post('held/evidence/{evidence}/dismiss', 'HeldScoresController@dismissEvidence')->name('held.evidence.dismiss')->where('evidence', '[0-9]+');
+            Route::get('held/evidence/{evidence}/replay', 'HeldScoresController@evidenceReplay')->name('held.evidence.replay')->where('evidence', '[0-9]+');
             Route::post('users/{user}/client-exempt', 'GmtController@clientExempt')->name('users.client-exempt');
             Route::post('users/{user}/client-exempt/remove', 'GmtController@clientExemptRemove')->name('users.client-exempt.remove');
         });
