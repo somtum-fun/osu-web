@@ -617,7 +617,7 @@ return [
         'saved' => 'User created',
     ],
     'verify' => [
-        'title' => 'Account Verification',
+        'title' => 'Confirm this device for your account',
     ],
 
     'view_mode' => [
