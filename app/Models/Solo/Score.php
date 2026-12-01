@@ -10,6 +10,7 @@ namespace App\Models\Solo;
 use App\Enums\Ruleset;
 use App\Enums\ScoreRank;
 use App\Exceptions\InvariantException;
+use App\Exceptions\TomYumImpossibleScoreException as Impossible;
 use App\Interfaces\CommentableInterface;
 use App\Interfaces\ScoreReplayFileInterface;
 use App\Libraries\Score\LegacyReplayFile;
@@ -399,12 +400,12 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
         }
 
         if ($this->accuracy === null || $this->accuracy < 0 || $this->accuracy > 1) {
-            throw new InvariantException('Invalid accuracy.');
+            throw $this->impossible('Invalid accuracy.', 'lazer.accuracy', [Impossible::detail('accuracy', $this->accuracy, '0..1', "accuracy {$this->accuracy} outside 0..1")]);
         }
 
         // int (as per es schema)
         if ($this->total_score === null || $this->total_score <= 0 || $this->total_score > 2147483647) {
-            throw new InvariantException('Invalid total_score.');
+            throw $this->impossible('Invalid total_score.', 'lazer.score', [Impossible::detail('total_score', $this->total_score, '1..2147483647', "total_score {$this->total_score} outside 1..2147483647")]);
         }
 
         // int (no data type enforcement as this goes into the json, but just to match total_score)
@@ -412,7 +413,7 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
             $this->data->totalScoreWithoutMods !== null
             && ($this->data->totalScoreWithoutMods < 0 || $this->data->totalScoreWithoutMods > 2147483647)
         ) {
-            throw new InvariantException('Invalid total_score_without_mods.');
+            throw $this->impossible('Invalid total_score_without_mods.', 'lazer.score', [Impossible::detail('total_score_without_mods', $this->data->totalScoreWithoutMods, '0..2147483647', "total_score_without_mods {$this->data->totalScoreWithoutMods} outside 0..2147483647")]);
         }
 
         foreach (['max_combo', 'passed'] as $field) {
@@ -423,7 +424,7 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
 
         // TomYum: the column is unsigned (a negative combo was a 500).
         if ($this->max_combo < 0 || $this->max_combo > 2147483647) {
-            throw new InvariantException('Invalid max_combo.');
+            throw $this->impossible('Invalid max_combo.', 'lazer.combo', [Impossible::detail('max_combo', $this->max_combo, '0..2147483647', "max_combo {$this->max_combo} outside 0..2147483647")]);
         }
 
         // TomYum: rate mods' own speed must be one the game offers (it's stored and shown as sent).
@@ -436,7 +437,8 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
                 default => [null, null],
             };
             if ($min !== null && $speed !== null && (!is_numeric($speed) || $speed < $min - 1e-6 || $speed > $max + 1e-6)) {
-                throw new InvariantException('Invalid speed_change.');
+                $shown = is_scalar($speed) ? (string) $speed : gettype($speed);
+                throw $this->impossible('Invalid speed_change.', 'lazer.speed', [Impossible::detail("{$mod['acronym']}.speed_change", $shown, "{$min}..{$max}", "{$mod['acronym']} speed {$shown} outside {$min}..{$max}")]);
             }
         }
 
@@ -465,10 +467,10 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
     private function assertPossibleOnBeatmap(): void
     {
         foreach ([$this->data->statistics, $this->data->maximumStatistics] as $statistics) {
-            foreach ($statistics->attributes as $value) {
+            foreach ($statistics->attributes as $key => $value) {
                 // TomYum: and bounded: a count near int max overflowed the score processor's sums.
                 if ($value < 0 || $value > static::MAX_STATISTIC) {
-                    throw new InvariantException('Invalid statistics.');
+                    throw $this->impossible('Invalid statistics.', 'lazer.counts', [Impossible::detail($key, $value, '0..'.static::MAX_STATISTIC, "{$key} {$value} outside 0..".static::MAX_STATISTIC)]);
                 }
             }
         }
@@ -505,7 +507,7 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
                     $judged += $statistics->$field;
                 }
                 if ($judged > $objects) {
-                    throw new InvariantException("{$judged} judgements on a map of {$objects} objects.");
+                    throw $this->impossible("{$judged} judgements on a map of {$objects} objects.", 'lazer.counts', [Impossible::detail('judgements', $judged, $objects, "{$judged} judgements > {$objects} objects")]);
                 }
             }
         }
@@ -513,10 +515,16 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
         // Same margin as stable: today's max combo can be a little under what a client counts.
         $mapCombo = $beatmap->max_combo ?? 0;
         if ($this->ruleset_id !== Beatmap::MODES['mania'] && $mapCombo > 0 && $this->max_combo > $mapCombo + max(5, intdiv($mapCombo, 50))) {
-            throw new InvariantException("A combo of {$this->max_combo} on a map with {$mapCombo}.");
+            throw $this->impossible("A combo of {$this->max_combo} on a map with {$mapCombo}.", 'lazer.combo', [Impossible::detail('max_combo', $this->max_combo, $mapCombo, "combo {$this->max_combo} > map's {$mapCombo}")]);
         }
 
         $this->assertPlayLength($beatmap);
+    }
+
+    /** TomYum: an impossible play's refusal, with what broke (the controller keeps it as evidence). */
+    private function impossible(string $message, string $code, array $details): Impossible
+    {
+        return new Impossible($message, $code, $details, $this);
     }
 
     /** TomYum: the most any one judgement count may be (a long map has a few thousand). */
@@ -540,7 +548,7 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
         if ($maximum !== []) {
             foreach ($statistics as $key => $value) {
                 if (isset($maximum[$key]) && $value > $maximum[$key]) {
-                    throw new InvariantException("More {$key} than the play has.");
+                    throw $this->impossible("More {$key} than the play has.", 'lazer.counts', [Impossible::detail($key, $value, $maximum[$key], "{$key} {$value} > max {$maximum[$key]}")]);
                 }
             }
         }
@@ -550,11 +558,14 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
         $bonusCount = ($statistics['small_bonus'] ?? 0) + ($statistics['large_bonus'] ?? 0);
         $drain = $this->beatmap?->hit_length ?? 0;
         if ($drain > 0 && $bonusCount > 50 * ($drain + 10)) {
-            throw new InvariantException('Invalid bonus statistics.');
+            throw $this->impossible('Invalid bonus statistics.', 'lazer.bonus', [Impossible::detail('bonus', $bonusCount, 50 * ($drain + 10), "{$bonusCount} bonus hits in {$drain} s of play")]);
         }
         $most = 1_000_000 + 10 * ($statistics['small_bonus'] ?? 0) + 50 * ($statistics['large_bonus'] ?? 0);
         if (($this->data->totalScoreWithoutMods ?? 0) > $most || $this->total_score > 2 * $most) {
-            throw new InvariantException('Invalid total_score.');
+            $over = ($this->data->totalScoreWithoutMods ?? 0) > $most
+                ? Impossible::detail('total_score_without_mods', $this->data->totalScoreWithoutMods, $most, "total_score_without_mods {$this->data->totalScoreWithoutMods} > {$most} possible")
+                : Impossible::detail('total_score', $this->total_score, 2 * $most, "total_score {$this->total_score} > ".(2 * $most).' possible');
+            throw $this->impossible('Invalid total_score.', 'lazer.score', [$over]);
         }
 
         // Accuracy as lazer works it out from the judgements (osu!: checked against every pass on the server). The other
@@ -570,13 +581,14 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
             if ($max > 0) {
                 $accuracy = $hit / $max;
                 if (abs($accuracy - $this->accuracy) > 0.001 || ($perfectClaim && $accuracy < 1 - 1e-9)) {
-                    throw new InvariantException('Accuracy does not match the judgements.');
+                    $computed = round($accuracy, 5);
+                    throw $this->impossible('Accuracy does not match the judgements.', 'lazer.accuracy', [Impossible::detail('accuracy', $this->accuracy, $computed, "claimed accuracy {$this->accuracy} ({$this->rank}), judgements give {$computed}")]);
                 }
             }
         } elseif ($perfectClaim) {
             foreach (['miss', 'meh', 'ok', 'good', 'large_tick_miss', 'small_tick_miss'] as $key) {
                 if (($statistics[$key] ?? 0) > 0) {
-                    throw new InvariantException('Accuracy does not match the judgements.');
+                    throw $this->impossible('Accuracy does not match the judgements.', 'lazer.accuracy', [Impossible::detail($key, $statistics[$key], 0, "perfect claimed ({$this->rank}, {$this->accuracy}) with {$key} {$statistics[$key]}")]);
                 }
             }
         }
@@ -593,7 +605,8 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
             $seconds = $this->ended_at->getTimestamp() - $this->started_at->getTimestamp();
             $needed = $beatmap->hit_length / static::fastestRate($this->data->mods) * 0.8;
             if ($seconds < $needed) {
-                throw new InvariantException('This play ended faster than the beatmap can be played.');
+                $needed = (int) ceil($needed);
+                throw $this->impossible('This play ended faster than the beatmap can be played.', 'lazer.length', [Impossible::detail('seconds', $seconds, $needed, "passed in {$seconds} s, needs at least {$needed} s")]);
             }
         }
     }

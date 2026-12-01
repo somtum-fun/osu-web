@@ -208,6 +208,8 @@ class ScoresController extends BaseController
         // TomYum: no submission while an app that can tap the screen for the player is on (TumThai on Android).
         \App\Libraries\TomYumLazerClient::refuseGestureApps($request, \Auth::user(), 'playlist submit');
         $clientTokenData = ClientCheck::parseToken($request);
+        // TomYum: an impossible play is refused as before; what was sent is kept for staff (after the transaction).
+        try {
         $scoreLink = \DB::transaction(function () use ($roomId, $playlistItemId, $tokenId) {
             $room = Room::findOrFail($roomId);
 
@@ -227,6 +229,11 @@ class ScoresController extends BaseController
 
             return $room->completePlay($scoreToken, $params);
         });
+        } catch (\App\Exceptions\TomYumImpossibleScoreException $e) {
+            \App\Libraries\TomYumScoreEvidence::recordLazer($e, $request, \Auth::id());
+
+            throw $e;
+        }
 
         $score = $scoreLink->score;
         if ($score->wasRecentlyCreated) {
