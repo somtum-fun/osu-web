@@ -25,7 +25,15 @@
                         <div class="tomyum-panel__hint">until {!! timeago($last) !!}</div>
                     @endif
                     @if (($entry['endedAt'] ?? null) === null)
-                        <div class="tomyum-panel__hint">session still open</div>
+                        @if ($entry['live'] ?? null)
+                            <div class="tomyum-panel__hint">session still open</div>
+                        @else
+                            {{-- No clean close (lapsed, replaced, or open across a restart). lastSeenAt moves only when findings change. --}}
+                            <div class="tomyum-panel__hint" title="The client never sent an end, e.g. it lapsed, signed in again, or the game server restarted. The time is the last change in what it reported.">
+                                no end recorded{{ $last === null ? '' : ',' }}
+                                @if ($last !== null) last report {!! timeago($last) !!} @endif
+                            </div>
+                        @endif
                     @endif
                 </td>
                 @if ($showPlayer)

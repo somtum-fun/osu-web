@@ -59,6 +59,61 @@ class TomYumFlagHistory
             $entry['clean'] = (int) ($entry['findings'] ?? 0) === 0;
         }
 
+        static::markLive($actor, $entries);
+
         return ['available' => true, 'entries' => $entries, 'next' => is_numeric($response->json('next')) ? (int) $response->json('next') : null, 'error' => null];
+    }
+
+    /**
+     * Sets 'live' on each entry without an end. The plugin only writes endedAt on a clean close, so a session that
+     * lapsed, was replaced by a new sign-in, or was open across a TomYum restart stays without one. It counts as
+     * live only when TomYum still has a live session of that kind for the player, and then only the player's newest
+     * open entry of that source. Players past the lookup cap get null (unknown).
+     */
+    private static function markLive(?User $actor, array &$entries, int $maxPlayers = 25): void
+    {
+        $admin = new TomYumAdmin($actor);
+        $liveKinds = [];
+        $claimed = [];
+        foreach ($entries as &$entry) {
+            if (($entry['endedAt'] ?? null) !== null) {
+                continue;
+            }
+            $userId = (int) ($entry['userId'] ?? 0);
+            $source = (string) ($entry['source'] ?? '');
+            if (!array_key_exists($userId, $liveKinds)) {
+                $liveKinds[$userId] = count($liveKinds) < $maxPlayers ? static::liveKinds($admin, $userId) : null;
+            }
+            $kinds = $liveKinds[$userId];
+            if ($kinds === null) {
+                $entry['live'] = null;
+                continue;
+            }
+            $kind = $source === 'pkms' ? 'stable' : 'lazer';
+            // Entries come newest first: only the first open one per player and source can still be the live session.
+            $key = "{$userId}|{$source}";
+            $entry['live'] = $kinds[$kind] && !isset($claimed[$key]);
+            $claimed[$key] = true;
+        }
+    }
+
+    /** @return ?array{stable: bool, lazer: bool} null when TomYum couldn't be asked */
+    private static function liveKinds(TomYumAdmin $admin, int $userId): ?array
+    {
+        try {
+            $stable = $admin->get("/users/{$userId}/client");
+            $lazer = $admin->get("/users/{$userId}/lazer-client");
+        } catch (\Throwable $e) {
+            return null;
+        }
+        if (!$stable->successful() || !$lazer->successful()) {
+            return null;
+        }
+        $lazerSession = $lazer->json();
+
+        return [
+            'stable' => (bool) ($stable->json('live') ?? false),
+            'lazer' => is_array($lazerSession) && !($lazerSession['lapsed'] ?? false) && !($lazerSession['ended'] ?? false),
+        ];
     }
 }
