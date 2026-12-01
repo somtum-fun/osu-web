@@ -118,6 +118,8 @@ class GmtController extends Controller
 
         $scores = $this->tomyum()->get("/users/{$target->getKey()}/scores", ['best' => $best ? 'true' : 'false', 'limit' => 50]);
         $clientSession = $this->tomyum()->get("/users/{$target->getKey()}/client");
+        // TomYum: the lazer guard's session too (TomYum 6a96732+; 404 on an older server).
+        $lazerClient = $this->tomyum()->get("/users/{$target->getKey()}/lazer-client");
         $online = $this->tomyum()->get('/online');
         $log = $this->tomyum()->get('/log', ['targetId' => $target->getKey(), 'limit' => 100]);
         // The log is keyed by target id alone: keep the entries about users/scores, not beatmap sets.
@@ -141,6 +143,8 @@ class GmtController extends Controller
             'scores' => $scores->successful() ? $scores->json() : [],
             'scoresError' => $scores->successful() ? null : "Couldn't load scores from the game server (HTTP {$scores->status()}).",
             'clientSession' => $clientSession->successful() ? $clientSession->json() : null,
+            'lazerClient' => $lazerClient->successful() ? ($lazerClient->json() ?: null) : null,
+            'lazerClientMissing' => $lazerClient->notFound(),
             // TomYum: the client exception (tomyum_account_flags.ac_exempt_*), as TomYum wrote it.
             'clientExempt' => static::clientExemptState($target),
             'entries' => $entries,

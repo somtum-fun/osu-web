@@ -713,6 +713,8 @@ class AdminController extends Controller
 
         $devices = $this->tomyum()->get("/users/{$target->getKey()}/devices");
         $clientSession = $this->tomyum()->get("/users/{$target->getKey()}/client");
+        // TomYum: the lazer guard's session too (TomYum 6a96732+; 404 on an older server).
+        $lazerClient = $this->tomyum()->get("/users/{$target->getKey()}/lazer-client");
         $links = $this->tomyum()->get("/users/{$target->getKey()}/links");
         $anticheat = $this->tomyum()->get('/log', ['targetId' => $target->getKey(), 'limit' => 200]);
 
@@ -730,6 +732,8 @@ class AdminController extends Controller
             'history' => $target->accountHistories()->with('actor')->orderByDesc('timestamp')->orderByDesc('ban_id')->limit(50)->get(),
             'devices' => $devices->successful() ? $devices->json() : null,
             'clientSession' => $clientSession->successful() ? $clientSession->json() : null,
+            'lazerClient' => $lazerClient->successful() ? ($lazerClient->json() ?: null) : null,
+            'lazerClientMissing' => $lazerClient->notFound(),
             'verifiedDevices' => DB::table('osu_user_security')->where('user_id', $target->getKey())->get()
                 ->mapWithKeys(fn ($row) => [bin2hex($row->unique_md5) => (bool) $row->verified])->all(),
             'links' => $links->successful() ? $links->json() : null,

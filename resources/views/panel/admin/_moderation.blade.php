@@ -222,6 +222,7 @@
 </div>
 
 @include('panel._client_session')
+@include('panel._lazer_client_session')
 
 <div class="tomyum-panel__card" id="devices">
     <h2><i class="fas fa-desktop"></i>Devices (hardware fingerprint)</h2>
