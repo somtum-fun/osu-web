@@ -83,8 +83,14 @@ class TomYumRulesetsController extends Controller
             ['path' => route('rankings.custom-rulesets', ['slug' => $ruleset->slug]), 'query' => array_filter(['country' => $country, 'variant' => $variant === 'vanilla' ? null : $variant, 'type' => $sort === 'score' ? 'score' : null])],
         );
 
+        // The rank change column, on the pp board as a whole (the daily ranks are by pp, over every country).
+        $rankChanges = $sort === 'performance' && $country === null
+            ? \App\Libraries\TomYumRankChanges::forCustomRuleset($ruleset->id, $variant, array_column($rankings['rows'], 'user_id'))
+            : null;
+
         return ext_view('rankings.custom_rulesets', [
             'country' => $country,
+            'rankChanges' => $rankChanges,
             'ruleset' => $ruleset,
             'rulesets' => $rulesets,
             'scores' => $scores,

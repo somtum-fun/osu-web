@@ -65,6 +65,12 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(30)
             ->onOneServer();
 
+        // TomYum: the mania 4K/7K boards' daily ranks, for the rankings' rank change column.
+        $schedule->command('tomyum:variant-ranks')
+            ->hourly()
+            ->withoutOverlapping(30)
+            ->onOneServer();
+
         // TomYum: tournaments whose registration closed: who no longer qualifies is marked for staff.
         $schedule->command('tomyum:tournaments-recheck')
             ->everyTenMinutes()
