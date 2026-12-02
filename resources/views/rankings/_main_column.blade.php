@@ -12,7 +12,8 @@
 @if ($object instanceof App\Models\Country)
     <a
         class="ranking-page-table-main"
-        href="{{ route('rankings', [
+        {{-- TomYum: a custom ruleset's rankings link to its own country board ($countryUrlFn). --}}
+        href="{{ isset($countryUrlFn) ? $countryUrlFn($object->acronym) : route('rankings', [
             'mode' => $params['mode'],
             'type' => 'global',
             'country' => $object->acronym,
@@ -50,7 +51,7 @@
         <span class="ranking-page-table-main__flag">
             <a
                 class="u-contents"
-                href="{{ route('rankings', [
+                href="{{ isset($countryUrlFn) ? $countryUrlFn($country->acronym) : route('rankings', [
                     'mode' => $params['mode'],
                     'sort' => $params['sort'],
                     'type' => $params['type'],

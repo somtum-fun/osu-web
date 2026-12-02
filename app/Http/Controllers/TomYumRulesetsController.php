@@ -55,6 +55,7 @@ class TomYumRulesetsController extends Controller
 
             return ext_view('rankings.custom_rulesets', [
                 'country' => null,
+                'filter' => 'all',
                 'ruleset' => $ruleset,
                 'rulesets' => $rulesets,
                 'scores' => new \Illuminate\Pagination\LengthAwarePaginator(
@@ -70,30 +71,70 @@ class TomYumRulesetsController extends Controller
             ]);
         }
 
-        // By pp unless asked for ranked score (type=score).
-        $sort = TomYumCustomRulesetScores::sort(get_string(request('type')), $ruleset);
-        $rankings = TomYumCustomRulesetScores::rankings($ruleset, $country, $page, $variant, $sort);
-        $users = \App\Models\User::with('country')->whereIn('user_id', array_column($rankings['rows'], 'user_id'))->get()->keyBy('user_id');
+        // Country tab (type=country): the countries, as osu!'s.
+        if (get_string(request('type')) === 'country') {
+            $countryRows = TomYumCustomRulesetScores::countryRankings($ruleset, $variant);
+
+            return ext_view('rankings.custom_rulesets', [
+                'country' => null,
+                'filter' => 'all',
+                'ruleset' => $ruleset,
+                'rulesets' => $rulesets,
+                'scores' => new \Illuminate\Pagination\LengthAwarePaginator(
+                    array_slice($countryRows, ($page - 1) * 50, 50),
+                    count($countryRows),
+                    50,
+                    $page,
+                    ['path' => route('rankings.custom-rulesets', ['slug' => $ruleset->slug]), 'query' => array_filter(['variant' => $variant === 'vanilla' ? null : $variant, 'type' => 'country'])],
+                ),
+                'sort' => 'country',
+                'users' => [],
+                'variant' => $variant,
+            ]);
+        }
+
+        // By pp unless asked for ranked score (sort=score, as osu!'s; type=score from older links).
+        $sort = TomYumCustomRulesetScores::sort(get_string(request('sort')) ?? get_string(request('type')), $ruleset);
+        // Friends (filter=friends, signed in): the viewer's friends and themself.
+        $filter = get_string(request('filter')) === 'friends' && \Auth::check() ? 'friends' : 'all';
+        $onlyUserIds = null;
+        if ($filter === 'friends') {
+            $onlyUserIds = \Auth::user()->friends()->pluck('zebra_id')->all();
+            $onlyUserIds[] = \Auth::id();
+        }
+        // Accuracy, play count and grades as TumThai's rankings overlay has them (one source for both).
+        $rankings = TomYumCustomRulesetScores::apiRankings($ruleset, $country, $page, $variant, $sort, $onlyUserIds);
 
         $scores = new \Illuminate\Pagination\LengthAwarePaginator(
-            $rankings['rows'],
+            $rankings['ranking'],
             $rankings['total'],
             TomYumCustomRulesetScores::RANKINGS_PAGE,
             $page,
-            ['path' => route('rankings.custom-rulesets', ['slug' => $ruleset->slug]), 'query' => array_filter(['country' => $country, 'variant' => $variant === 'vanilla' ? null : $variant, 'type' => $sort === 'score' ? 'score' : null])],
+            ['path' => route('rankings.custom-rulesets', ['slug' => $ruleset->slug]), 'query' => array_filter([
+                'country' => $country,
+                'filter' => $filter === 'friends' ? 'friends' : null,
+                'sort' => $sort === 'score' && $ruleset->ranksByPp() ? 'score' : null,
+                'variant' => $variant === 'vanilla' ? null : $variant,
+            ])],
         );
+        $users = \App\Models\User::with(['country', 'team'])->whereIn('user_id', array_column(array_column($rankings['ranking'], 'user'), 'id'))->get()->keyBy('user_id');
 
         // The rank change column, on the pp board as a whole (the daily ranks are by pp, over every country).
-        $rankChanges = $sort === 'performance' && $country === null
-            ? \App\Libraries\TomYumRankChanges::forCustomRuleset($ruleset->id, $variant, array_column($rankings['rows'], 'user_id'))
+        $rankChanges = $sort === 'performance' && $country === null && $filter === 'all'
+            ? \App\Libraries\TomYumRankChanges::forCustomRuleset($ruleset->id, $variant, $users->keys()->all())
             : null;
+
+        $countries = TomYumCustomRulesetScores::countries($ruleset, $variant);
 
         return ext_view('rankings.custom_rulesets', [
             'country' => $country,
+            'countryOptions' => $countries,
+            'filter' => $filter,
             'rankChanges' => $rankChanges,
             'ruleset' => $ruleset,
             'rulesets' => $rulesets,
             'scores' => $scores,
+            'selectedCountry' => $country === null ? null : ($countries->firstWhere('acronym', $country) ?? \App\Models\Country::find($country)),
             'sort' => $sort,
             'users' => $users,
             'variant' => $variant,

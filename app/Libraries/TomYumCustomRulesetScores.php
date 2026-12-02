@@ -99,9 +99,14 @@ class TomYumCustomRulesetScores
      *
      * @return array{rows: array<int, array{user_id: int, pp: float, ranked_score: int, maps: int, best: int}>, total: int}
      */
-    public static function rankings(TomYumCustomRuleset $ruleset, ?string $country, int $page, string $variant = 'vanilla', string $sort = 'performance'): array
+    public static function rankings(TomYumCustomRuleset $ruleset, ?string $country, int $page, string $variant = 'vanilla', string $sort = 'performance', ?array $onlyUserIds = null): array
     {
         $all = static::allRanked($ruleset, $country, $variant, $sort);
+        // Friends: only these players (the viewer's friends and themself), in the same order.
+        if ($onlyUserIds !== null) {
+            $only = array_flip(array_map('intval', $onlyUserIds));
+            $all = array_values(array_filter($all, fn ($row) => isset($only[$row['user_id']])));
+        }
 
         return [
             'rows' => array_slice($all, max(0, $page - 1) * static::RANKINGS_PAGE, static::RANKINGS_PAGE),
@@ -115,9 +120,9 @@ class TomYumCustomRulesetScores
      * score of every play; accuracy and grades of their best per ranked map) with their user, country, cover and team.
      * No level.
      */
-    public static function apiRankings(TomYumCustomRuleset $ruleset, ?string $country, int $page, string $variant = 'vanilla', string $sort = 'performance'): array
+    public static function apiRankings(TomYumCustomRuleset $ruleset, ?string $country, int $page, string $variant = 'vanilla', string $sort = 'performance', ?array $onlyUserIds = null): array
     {
-        $rankings = static::rankings($ruleset, $country, $page, $variant, $sort);
+        $rankings = static::rankings($ruleset, $country, $page, $variant, $sort, $onlyUserIds);
         $rows = $rankings['rows'];
         $ids = array_column($rows, 'user_id');
         $users = User::with(['country', 'team'])->whereIn('user_id', $ids)->get()->keyBy('user_id');
@@ -197,6 +202,70 @@ class TomYumCustomRulesetScores
             'ranking' => $ranking,
             'total' => $rankings['total'],
         ];
+    }
+
+    /**
+     * The countries with someone ranked on a ruleset's board (for the rankings' country filter), by name.
+     *
+     * @return \Illuminate\Support\Collection<int, \App\Models\Country>
+     */
+    public static function countries(TomYumCustomRuleset $ruleset, string $variant = 'vanilla')
+    {
+        $ids = array_column(static::allRanked($ruleset, null, $variant), 'user_id');
+        if ($ids === []) {
+            return collect();
+        }
+        $codes = User::whereIn('user_id', $ids)->distinct()->pluck('country_acronym');
+
+        return \App\Models\Country::whereIn('acronym', $codes)->orderBy('name')->get();
+    }
+
+    /**
+     * A ruleset's country rankings (as osu!'s Country tab): per country, its ranked players, their plays, ranked score
+     * and pp added up, by pp (ranked score for a ruleset ranked by score).
+     *
+     * @return array<int, array{country: \App\Models\Country, user_count: int, play_count: int, ranked_score: int, performance: float}>
+     */
+    public static function countryRankings(TomYumCustomRuleset $ruleset, string $variant = 'vanilla'): array
+    {
+        $rows = static::allRanked($ruleset, null, $variant);
+        if ($rows === []) {
+            return [];
+        }
+        $countryOf = User::whereIn('user_id', array_column($rows, 'user_id'))->pluck('country_acronym', 'user_id');
+        $byCountry = [];
+        foreach ($rows as $row) {
+            $code = $countryOf[$row['user_id']] ?? null;
+            if ($code === null || $code === '') {
+                continue;
+            }
+            $byCountry[$code] ??= ['user_count' => 0, 'play_count' => 0, 'ranked_score' => 0, 'performance' => 0.0];
+            $byCountry[$code]['user_count']++;
+            $byCountry[$code]['ranked_score'] += $row['ranked_score'];
+            $byCountry[$code]['performance'] += $row['pp'];
+        }
+        $in = implode(',', array_map('intval', array_column($rows, 'user_id')));
+        $variantSql = TomYumCustomRulesets::variantSql($variant);
+        foreach (DB::select(
+            "SELECT u.country_acronym AS code, COUNT(*) AS plays FROM scores s JOIN phpbb_users u ON u.user_id = s.user_id
+            WHERE s.ruleset_id = ? AND s.user_id IN ({$in}) AND {$variantSql} GROUP BY u.country_acronym",
+            [$ruleset->id],
+        ) as $row) {
+            if (isset($byCountry[$row->code])) {
+                $byCountry[$row->code]['play_count'] = (int) $row->plays;
+            }
+        }
+        $countries = \App\Models\Country::whereIn('acronym', array_keys($byCountry))->get()->keyBy('acronym');
+        $out = [];
+        foreach ($byCountry as $code => $stats) {
+            if (isset($countries[$code])) {
+                $out[] = ['country' => $countries[$code], ...$stats];
+            }
+        }
+        $key = $ruleset->ranksByPp() ? 'performance' : 'ranked_score';
+        usort($out, fn ($a, $b) => $b[$key] <=> $a[$key] ?: strcmp($a['country']->acronym, $b['country']->acronym));
+
+        return $out;
     }
 
     /**
