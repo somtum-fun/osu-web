@@ -586,9 +586,12 @@ class AdminController extends Controller
     public function servers()
     {
         $response = $this->tomyum()->get('/cluster');
+        // The nodes count game (bancho) sessions only; lazer players are on the spectator server, so they come from /stats.
+        $stats = $this->tomyum()->get('/stats');
 
         return ext_view('panel.admin.servers', [
             'cluster' => $response->successful() ? $response->json() : null,
+            'online' => $stats->successful() ? $stats->json() : null,
         ]);
     }
 

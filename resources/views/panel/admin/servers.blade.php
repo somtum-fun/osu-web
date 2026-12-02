@@ -53,15 +53,19 @@
                         <span class="tomyum-panel__fact-value">{{ count($cluster['nodes']) }}{{ $cluster['clustered'] ? '' : ' (no cluster)' }}</span>
                     </div>
                     <div class="tomyum-panel__fact">
-                        <span class="tomyum-panel__kicker">Players online</span>
+                        <span class="tomyum-panel__kicker">Players online (stable)</span>
                         <span class="tomyum-panel__fact-value">{{ array_sum(array_map(fn ($n) => $n['details']['players'] ?? 0, $cluster['nodes'])) }}</span>
+                    </div>
+                    <div class="tomyum-panel__fact">
+                        <span class="tomyum-panel__kicker">Lazer online</span>
+                        <span class="tomyum-panel__fact-value">{{ $online['onlineLazer'] ?? '–' }}</span>
                     </div>
                     <div class="tomyum-panel__fact">
                         <span class="tomyum-panel__kicker">Redis from {{ $cluster['answeredBy'] }}</span>
                         <span class="tomyum-panel__fact-value">{{ $ms($cluster['redisMs']) }}</span>
                     </div>
                 </div>
-                <p class="tomyum-panel__hint">Latency is measured now, from {{ $cluster['answeredBy'] }}, to each node's health check. The rest is each node's last report (every 10 seconds).</p>
+                <p class="tomyum-panel__hint">Latency is measured now, from {{ $cluster['answeredBy'] }}, to each node's health check. The rest is each node's last report (every 10 seconds). A node's players are stable (bancho) sessions; lazer players are on the spectator server, not a node.</p>
             </div>
 
             @foreach ($cluster['nodes'] as $node)
