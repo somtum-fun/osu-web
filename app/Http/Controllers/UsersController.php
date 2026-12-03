@@ -39,6 +39,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Request;
 use romanzipp\Turnstile\Validator as TurnstileValidator;
 use Sentry\State\Scope;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * @group Users
@@ -115,6 +116,20 @@ class UsersController extends Controller
         ]);
 
         parent::__construct();
+    }
+
+    private static function storeClientDisabledError()
+    {
+        // TomYum: the website only when it takes sign-ups; with both closed, lazer is told so (no url: it
+        // opens no browser).
+        if (!$GLOBALS['cfg']['osu']['user']['registration_mode']['web']) {
+            return response(['error' => osu_trans('users.store.closed')], 403);
+        }
+
+        return response([
+            'error' => osu_trans('users.store.tomyum_from_web', ['site' => \App\Libraries\TomYumBranding::name()]),
+            'url' => route('users.create'),
+        ], 403);
     }
 
     public function create()
@@ -259,16 +274,7 @@ class UsersController extends Controller
     public function store()
     {
         if (!$GLOBALS['cfg']['osu']['user']['registration_mode']['client']) {
-            // TomYum: the website only when it takes sign-ups; with both closed, lazer is told so (no url: it
-            // opens no browser).
-            if (!$GLOBALS['cfg']['osu']['user']['registration_mode']['web']) {
-                return response(['error' => osu_trans('users.store.closed')], 403);
-            }
-
-            return response([
-                'error' => osu_trans('users.store.tomyum_from_web', ['site' => \App\Libraries\TomYumBranding::name()]),
-                'url' => route('users.create'),
-            ], 403);
+            return static::storeClientDisabledError();
         }
 
         $request = \Request::instance();
@@ -277,7 +283,14 @@ class UsersController extends Controller
             return error_popup(osu_trans('users.store.from_client'), 403);
         }
 
-        return $this->storeUser($request->all(), ClientCheck::parseToken($request), 'lazer');
+        try {
+            $clientTokenData = ClientCheck::parseToken($request);
+        } catch (HttpException $e) {
+            // this is mainly to handle requests coming from stable client
+            return static::storeClientDisabledError();
+        }
+
+        return $this->storeUser($request->all(), $clientTokenData, 'lazer');
     }
 
     public function storeWeb()

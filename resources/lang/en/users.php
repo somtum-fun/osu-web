@@ -509,6 +509,7 @@ return [
             'rank' => 'Rank',
             'rating' => 'Rating',
             'recent_history' => 'Latest Match History',
+            'recent_history_empty' => 'No plays yet!',
             'recent_history_provisional' => 'Not enough data to display accurate stats. Play more games!',
             'tier' => 'Tier',
             'title' => 'Ranked Play',
@@ -589,6 +590,15 @@ return [
             'qualified_beatmapset_count' => 'Qualified Beatmaps',
             'ranked_beatmapset_count' => 'Ranked Beatmaps',
             'wip_beatmapset_count' => 'Work In Progress Beatmaps',
+            // modding stats
+            'activity_heatmap' => [
+                'less' => 'Less',
+                'more' => 'More',
+                'nominations' => 'Nominations',
+                'posts' => 'Modding Activity',
+                'ranks' => 'Beatmap Ranks',
+                'title' => 'Activity Heatmap',
+            ],
         ],
     ],
 
