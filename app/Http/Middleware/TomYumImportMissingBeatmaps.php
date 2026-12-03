@@ -74,6 +74,17 @@ class TomYumImportMissingBeatmaps
         return $next($request);
     }
 
+    /**
+     * A request about one map a player opened (a set's info, a beatmap, its scores, its page): it waits for the import
+     * (IMPORT_WAIT), so the first open shows the map instead of "couldn't be found". Bulk lookups don't wait.
+     */
+    private static function isSingleMapRequest(Request $request): bool
+    {
+        $path = preg_replace('#^api/v2/#', '', trim($request->path(), '/'));
+
+        return preg_match('#^(beatmapsets|beatmaps|b|s)/[0-9]+(/scores)?$#', $path) === 1;
+    }
+
     /** A beatmap's or a set's page on the website (not the API). */
     private static function isPagePath(Request $request): bool
     {
@@ -210,14 +221,14 @@ class TomYumImportMissingBeatmaps
             }
         };
 
-        if (request()->isMethod('GET')) {
-            // A lookup: answer now (as "not found" this once) and import after the response.
+        if (request()->isMethod('GET') && !static::isSingleMapRequest(request())) {
+            // A bulk lookup (song select, the library check): answer now (as "not found" this once) and import after the response.
             app()->terminating(fn () => $run(static::BACKGROUND_IMPORT_TIMEOUT));
 
             return;
         }
 
-        // Something that needs the map now (a score token, a room's playlist): a few seconds, then the request goes on
+        // Something that needs the map now (one map a player opened, a score token, a room's playlist): a few seconds, then the request goes on
         // without it (lazer gives up after ten); the game server finishes the import anyway. Meanwhile it isn't asked for again.
         $run(static::IMPORT_WAIT);
     }
