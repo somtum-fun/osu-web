@@ -9,7 +9,7 @@ return [
         'online' => '<strong>:players</strong> currently online in <strong>:games</strong> games',
         'peak' => 'Peak, :count online users',
         'players' => '<strong>:count</strong> registered players',
-        'title' => ':brand: free osu! private server with lazer and stable support', // TomYum
+        'title' => ':brand: free osu! private server with lazer, stable and old clients', // TomYum
         'see_more_news' => 'see more news',
 
         'slogan' => [
