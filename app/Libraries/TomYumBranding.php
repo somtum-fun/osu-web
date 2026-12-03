@@ -67,7 +67,7 @@ class TomYumBranding
         'operator' => 'Phapoom Saksri',
         'country' => 'Thailand',
         // The page description search engines and link previews show.
-        'description' => ':brand is a free, English-speaking private server for the rhythm game osu!, open to players worldwide. Play lazer with our TumThai client, stable, or 2008–2015 clients on one shared leaderboard, with Relax and Autopilot. Started in :country. Not affiliated with ppy Pty Ltd.',
+        'description' => ':brand is an osu! private server, open worldwide and English-speaking. Play lazer with our TumThai client, stable, or 2008–2015 clients on one leaderboard, with Relax and Autopilot. Started in :country. Not affiliated with ppy Pty Ltd.',
         // The Privacy Policy's parts that depend on how the server is run (markdown lists).
         'privacy_payments' => "- TrueMoney Privacy Policy (for players in Thailand): <https://www.truemoney.com/privacy-notice>\n"
             .'- Stripe Privacy Policy (for players outside Thailand): <https://stripe.com/th/privacy>',
