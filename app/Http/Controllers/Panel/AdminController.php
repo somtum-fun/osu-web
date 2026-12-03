@@ -93,6 +93,9 @@ class AdminController extends Controller
     /** TomYum: the anti-cheat page: the kill switch, pkms's settings and ban wave, and the OpenTabletDriver filter list. */
     public function anticheat()
     {
+        $unknownBuilds = \App\Libraries\TomYumUnknownBuilds::all();
+        $unknownBuildUserIds = array_values(array_unique(array_filter(array_column($unknownBuilds, 'last_user_id'))));
+
         return ext_view('panel.admin.anticheat', [
             'pkmsVersions' => \App\Libraries\TomYumPkmsVersions::all(),
             'pkmsFindingPolicy' => \App\Libraries\TomYumPkmsFindingPolicy::all(),
@@ -105,6 +108,10 @@ class AdminController extends Controller
             'anticheatKillSwitch' => [
                 'clientRequired' => \App\Libraries\TomYumAnticheatKillSwitch::isClientRequired(),
             ],
+            'unknownBuilds' => $unknownBuilds,
+            'unknownBuildUsers' => $unknownBuildUserIds === []
+                ? []
+                : \App\Models\User::whereIn('user_id', $unknownBuildUserIds)->pluck('username', 'user_id')->all(),
         ]);
     }
 

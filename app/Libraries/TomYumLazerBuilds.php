@@ -163,6 +163,10 @@ class TomYumLazerBuilds
             'tumthai_header' => $hasClientHeader,
         ]);
 
+        if ($found['status'] === 'unknown') {
+            TomYumUnknownBuilds::note('lazer-build', $sent, $userId, $where.' '.$request->userAgent());
+        }
+
         if ($fallback !== (int) $GLOBALS['cfg']['osu']['client']['default_build_id']) {
             return $fallback;
         }

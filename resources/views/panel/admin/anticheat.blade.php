@@ -352,6 +352,9 @@
             </form>
         </div>
 
+        <p class="tomyum-panel__section-title">Unknown builds</p>
+        @include('panel.admin._unknown_builds')
+
         <p class="tomyum-panel__section-title">OpenTabletDriver</p>
         {{-- TomYum: OpenTabletDriver filter masterlist (TabletPluginPolicy in TomYum.Server). --}}
         <div class="tomyum-panel__card" id="otd-filters">
