@@ -10,8 +10,13 @@
     $lazerWhen = fn (?string $at) => $at === null ? '—' : timeago(Carbon\Carbon::parse($at));
 @endphp
 <style>
-    /* Build ids and times are long: wrap them instead of cutting them off. */
+    /* Build ids, env strings, and times are long: wrap them cleanly inside the card instead of overflowing. */
+    .lazer-client { min-width: 0; overflow-wrap: anywhere; }
+    .lazer-client code { white-space: normal; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
+    .lazer-client .tomyum-panel__fact { min-width: 0; }
+    .lazer-client .tomyum-panel__fact--full { grid-column: 1 / -1; }
     .lazer-client .tomyum-panel__fact-value { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+    .lazer-client__summary { overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }
 </style>
 <div class="tomyum-panel__card lazer-client" id="lazer-client">
     <h2>
@@ -33,7 +38,7 @@
         <p class="tomyum-panel__empty">No lazer guard session since the server started (stable only, or hasn't played lazer yet).</p>
     @else
         @if (present($lazerClient['summary'] ?? null))
-            <p><code>{{ $lazerClient['summary'] }}</code></p>
+            <p class="lazer-client__summary"><code>{{ $lazerClient['summary'] }}</code></p>
         @endif
         <div class="tomyum-panel__facts">
             <div class="tomyum-panel__fact">
@@ -84,7 +89,7 @@
                 <span class="tomyum-panel__kicker">Last report</span>
                 <span class="tomyum-panel__fact-value">{!! $lazerWhen($lazerClient['lastReportAt'] ?? null) !!}@if (isset($lazerClient['pkmsAt'])) <span class="tomyum-panel__muted">· pkms {!! $lazerWhen($lazerClient['pkmsAt']) !!}</span>@endif</span>
             </div>
-            <div class="tomyum-panel__fact">
+            <div class="tomyum-panel__fact{{ present($lazerClient['details'] ?? null) ? ' tomyum-panel__fact--full' : '' }}">
                 <span class="tomyum-panel__kicker">Other details</span>
                 <span class="tomyum-panel__fact-value">
                     @if (present($lazerClient['details'] ?? null))
