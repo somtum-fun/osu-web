@@ -24,6 +24,7 @@ class UserProfileCustomization extends Model
         'audio_volume' => 0.45,
         'beatmapset_card_size' => self::BEATMAPSET_CARD_SIZES[0],
         'beatmapset_download' => self::BEATMAPSET_DOWNLOAD[0],
+        'beatmapset_show_ai' => false,
         'beatmapset_show_anime_cover' => true,
         'beatmapset_show_nsfw' => false,
         'beatmapset_title_show_original' => false,
@@ -137,6 +138,7 @@ class UserProfileCustomization extends Model
             'audio_volume',
             'beatmapset_card_size',
             'beatmapset_download',
+            'beatmapset_show_ai',
             'beatmapset_show_anime_cover',
             'beatmapset_show_nsfw',
             'beatmapset_title_show_original',
@@ -208,6 +210,11 @@ class UserProfileCustomization extends Model
     public function setTomyumShowTeamTagsAttribute($value)
     {
         $this->setOption('tomyum_show_team_tags', get_bool($value));
+    }
+
+    public function setBeatmapsetShowAiAttribute($value)
+    {
+        $this->setOption('beatmapset_show_ai', get_bool($value));
     }
 
     public function setBeatmapsetShowNsfwAttribute($value)

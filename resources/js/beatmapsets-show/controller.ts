@@ -29,6 +29,7 @@ interface State {
   // TomYum: the custom lazer ruleset shown (its slug), on the set's osu! difficulties.
   customRuleset?: string | null;
   playmode?: BeatmapJsonForBeatmapsetShow['mode'];
+  showingAiWarning: boolean;
   showingNsfwWarning: boolean;
 }
 
@@ -149,6 +150,7 @@ export default class Controller {
         // TomYum: a custom ruleset's board linked (#tau/123): it plays the osu! difficulties.
         customRuleset: optionsHash.customRuleset,
         playmode: optionsHash.customRuleset != null ? 'osu' : optionsHash.playmode,
+        showingAiWarning: beatmapset.ai_generated && runInAction(() => !core.userPreferences.get('beatmapset_show_ai')),
         showingNsfwWarning: beatmapset.nsfw && runInAction(() => !core.userPreferences.get('beatmapset_show_nsfw')),
       };
     }

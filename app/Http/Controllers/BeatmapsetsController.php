@@ -257,6 +257,9 @@ class BeatmapsetsController extends Controller
         if (!Beatmapset::tomyumCanOpenForNominations($user)) {
             abort(403);
         }
+        if ($beatmapset->ai_generated) {
+            return error_popup(osu_trans('beatmaps.nominations.ai_generated'));
+        }
         if (!$beatmapset->tomyumIsOsuUnranked()) {
             return error_popup('Only sets osu! has as graveyard or WIP can be opened for nominations.');
         }
@@ -329,8 +332,37 @@ class BeatmapsetsController extends Controller
             priv_check('BeatmapsetMetadataEdit', $beatmapset)->ensureCan();
         }
 
+        $aiParams = get_params($params, 'beatmapset', [
+            'ai_generated:bool',
+        ]);
+
+        if (array_key_exists('ai_generated', $aiParams)) {
+            if ($aiParams['ai_generated']) {
+                if (!$beatmapset->ai_generated) {
+                    priv_check('BeatmapsetAiEdit', $beatmapset)->ensureCan();
+                } else {
+                    $actor = Auth::user();
+                    if (
+                        $actor === null
+                        || (
+                            !$actor->isNAT()
+                            && !$actor->isGMT()
+                            && !$actor->isAdmin()
+                            && !$actor->isDev()
+                            && $actor->getKey() !== $beatmapset->user_id
+                        )
+                    ) {
+                        abort(403, osu_trans('authorization.unauthorized'));
+                    }
+                }
+            } else {
+                priv_check('BeatmapsetAiUnmark', $beatmapset)->ensureCan();
+            }
+        }
+
         $updateParams = [
             ...$metadataParams,
+            ...$aiParams,
             ...get_params($params, 'beatmapset', [
                 'offset:int',
                 'tags:string',
@@ -346,10 +378,12 @@ class BeatmapsetsController extends Controller
         }
 
         if (count($updateParams) > 0) {
-            DB::transaction(function () use ($beatmapset, $updateParams) {
+            $aiChanged = false;
+            DB::transaction(function () use ($beatmapset, $updateParams, &$aiChanged) {
                 $oldGenreId = $beatmapset->genre_id;
                 $oldLanguageId = $beatmapset->language_id;
                 $oldNsfw = $beatmapset->nsfw;
+                $oldAi = $beatmapset->ai_generated;
                 $oldOffset = $beatmapset->offset;
                 $oldTags = $beatmapset->tags;
                 $user = auth()->user();
@@ -377,6 +411,14 @@ class BeatmapsetsController extends Controller
                     ])->saveOrExplode();
                 }
 
+                if ($oldAi !== $beatmapset->ai_generated) {
+                    $aiChanged = true;
+                    BeatmapsetEvent::log(BeatmapsetEvent::AI_TOGGLE, $user, $beatmapset, [
+                        'old' => $oldAi,
+                        'new' => $beatmapset->ai_generated,
+                    ])->saveOrExplode();
+                }
+
                 if ($oldOffset !== $beatmapset->offset) {
                     BeatmapsetEvent::log(BeatmapsetEvent::OFFSET_EDIT, $user, $beatmapset, [
                         'old' => $oldOffset,
@@ -391,6 +433,14 @@ class BeatmapsetsController extends Controller
                     ])->saveOrExplode();
                 }
             });
+
+            if ($aiChanged) {
+                try {
+                    $beatmapset->fresh()->esIndexDocument();
+                } catch (\Throwable $e) {
+                    log_error($e);
+                }
+            }
         }
 
         return $this->showJson($beatmapset);
