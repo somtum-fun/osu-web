@@ -157,6 +157,11 @@
                         @endif
                     </div>
                     @include('home._download_streams')
+                    @elseif ($lazerMissing)
+                    {{-- TomYum: no build of this release for the platform: say so instead of linking the bare folder. --}}
+                    <div class="download-page__text">
+                        {!! $tyT('lazer.not_built', ['os' => e($lazerPlatformName)]) !!}
+                    </div>
                     @else
                     <a
                         class="btn-osu-big btn-osu-big--download"

@@ -123,6 +123,9 @@ class HomeController extends Controller
             $lazer = isset($lazerFiles[$platform]) ? ['url' => $lazerFiles[$platform]] : null;
             $lazerPortable = isset($lazerFiles["{$platform}_portable"]) ? ['url' => $lazerFiles["{$platform}_portable"]] : null;
         }
+        // TomYum: the file host has this release but no build for the platform (freedomdive had none for Android): the
+        // card says so. It used to show the release's version and link the bare folder, which held other servers' builds.
+        $lazerMissing = !$ownClient && isset($release['version']) && $lazer === null;
         $streams = $hasNext ? [
             'tumthai' => ['name' => TomYumBranding::text('downloads_client_name'), 'url' => route('download', ['platform' => $platform, 'stream' => 'tumthai'])],
             'next' => ['name' => 'TumThai!Next', 'url' => route('download', ['platform' => $platform, 'stream' => 'next'])],
@@ -154,6 +157,10 @@ class HomeController extends Controller
 
         $items = [];
         foreach ($lazerPlatformNames as $key => $value) {
+            // TomYum: only the platforms the file host has a build for (either stream), once it lists a release.
+            if (!$ownClient && isset($release['version']) && !isset($manifest['lazer'][$key]) && !isset($manifest['lazer_next'][$key])) {
+                continue;
+            }
             $items[] = ['id' => $key, 'text' => $value];
         }
 
@@ -174,6 +181,7 @@ class HomeController extends Controller
             'lazerPlatform' => $platform,
             'lazerPlatformName' => $lazerPlatformNames[$platform],
             'lazerPortable' => $lazerPortable,
+            'lazerMissing' => $lazerMissing,
             // The stream shown, its name, and both streams (empty when there's only TumThai).
             'lazerStream' => $stream,
             'lazerName' => $stream === 'next' ? 'TumThai!Next' : TomYumBranding::text('downloads_client_name'),

@@ -144,6 +144,7 @@ return [
                 'zip' => 'ไฟล์ zip แบบพกพา',
                 'no_install' => 'ไม่อยากติดตั้ง?',
                 'zip_download' => 'ดาวน์โหลดไฟล์ zip แบบพกพา',
+                'not_built' => ':client ยังไม่มีสำหรับ :os เลือกแพลตฟอร์มอื่นด้านล่างได้เลย',
                 'macos' => 'แตกไฟล์ zip แล้วย้าย :client ไปไว้ใน Applications ครั้งแรกให้คลิกขวาที่ :client แล้วเลือก Open (หรือไปที่ System Settings → Privacy &amp; Security → Open Anyway)',
                 'macos_no_update' => 'เวอร์ชันนี้ยังอัปเดตตัวเองไม่ได้ เมื่อมีเวอร์ชันใหม่ให้มาดาวน์โหลดจากหน้านี้',
             ],

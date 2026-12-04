@@ -150,6 +150,7 @@ return [
                 'zip' => 'the portable zip',
                 'no_install' => 'No install needed?',
                 'zip_download' => 'Download the portable zip',
+                'not_built' => ':client isn\'t out for :os yet. Pick another platform below.',
                 'macos' => 'Unzip it and move :client to Applications. The first time, right-click :client and choose Open (or System Settings → Privacy &amp; Security → Open Anyway).',
                 'macos_no_update' => 'It doesn\'t update itself yet: download the new version from here when there is one.',
             ],
