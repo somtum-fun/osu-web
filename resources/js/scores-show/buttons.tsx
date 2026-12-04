@@ -18,6 +18,7 @@ interface Props {
 
 export default function Buttons(props: Props) {
   const visibleMenuItems = new Set<string>();
+  const isDroid = props.score.mods.some((mod) => mod.acronym === 'DR');
 
   if (canBeReported(props.score)) {
     visibleMenuItems.add('report');
@@ -38,9 +39,20 @@ export default function Buttons(props: Props) {
         </a>
       )}
 
-      {/* TomYum: o!rdr renders osu! replays. */}
-      {hasReplay(props.score) && props.score.ruleset_id === 0 && core.currentUser != null && (
+      {/* TomYum: o!rdr renders osu! replays (except osu!droid, which o!rdr doesn't support). */}
+      {hasReplay(props.score) && props.score.ruleset_id === 0 && !isDroid && core.currentUser != null && (
         <RenderButton scoreId={props.score.id} />
+      )}
+
+      {isDroid && props.score.ruleset_id < 10 && (
+        <button
+          className='btn-osu-big btn-osu-big--rounded'
+          disabled
+          title="o!rdr doesn't support osu!droid mod replays."
+          type='button'
+        >
+          <i className='fas fa-film' /> Render not available (osu!droid)
+        </button>
       )}
 
       {/* TomYum: a custom ruleset's play can't be rendered (o!rdr plays osu! replays only), so say so. */}

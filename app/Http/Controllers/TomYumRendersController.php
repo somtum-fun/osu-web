@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 
 use App\Libraries\TomYumAdmin;
 use App\Libraries\TomYumModeScores;
+use App\Models\Solo\Score;
 
 /**
  * TomYum: replay renders (o!rdr, through the game server, which the Discord bot's Render button and /render
@@ -26,6 +27,13 @@ class TomYumRendersController extends Controller
     {
         $id = get_int($scoreId) ?? abort(404);
         $tomyumId = TomYumModeScores::tomyumId($id);
+        if (static::hasDroidMod($id, $tomyumId)) {
+            return response()->json([
+                'render' => null,
+                'error' => "o!rdr doesn't support osu!droid mod replays.",
+            ]);
+        }
+
         $response = (new TomYumAdmin(\Auth::user()))->post('/renders', [
             'scoreKey' => $tomyumId === null ? "web:{$id}" : "mode:{$tomyumId}",
             'requestedBy' => \Auth::id(),
@@ -33,6 +41,45 @@ class TomYumRendersController extends Controller
         abort_unless($response->successful(), 503, 'The game server is unavailable.');
 
         return $response->json();
+    }
+
+    private static function hasDroidMod(int $id, ?int $tomyumId): bool
+    {
+        if ($tomyumId === null) {
+            return static::scoreHasDroid(Score::find($id));
+        }
+
+        $response = (new TomYumAdmin(\Auth::user()))->get("/mode-scores/{$tomyumId}");
+        if (!$response->successful()) {
+            return false;
+        }
+        $score = $response->json('score') ?? [];
+        if (isset($score['osuWebScoreId']) && static::scoreHasDroid(Score::find((int) $score['osuWebScoreId']))) {
+            return true;
+        }
+        foreach (app('mods')->bitsetToIds((int) ($score['mods'] ?? 0)) as $acronym) {
+            if (strcasecmp((string) $acronym, 'DR') === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function scoreHasDroid(?Score $score): bool
+    {
+        if ($score === null) {
+            return false;
+        }
+        $data = json_decode((string) $score->getRawOriginal('data'), true);
+        foreach ($data['mods'] ?? [] as $mod) {
+            $acronym = is_array($mod) ? ($mod['acronym'] ?? '') : (is_string($mod) ? $mod : '');
+            if (strcasecmp((string) $acronym, 'DR') === 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** GET /scores/{score}/render: the play's rendered video, for the player under the score (anyone may watch). */

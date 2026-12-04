@@ -125,12 +125,18 @@ class TomYumTickets
         // [id, to (every recipient), from, name, subject, body, is_summary, received_at, automated]
         // and, from IMAP, [quoted, html, attachments, rfc_id, reply_to].
         $handle = function (array $email) use (&$created, &$added) {
+            $from = static::firstAddress($email['from']);
+            if ($from !== null && static::isPpyDomain($from)) {
+                static::recordPpyMailAlert($from, $email);
+
+                return;
+            }
+
             if (DB::table('tomyum_ticket_messages')->where('mail_message_id', $email['id'])->exists()) {
                 return;
             }
 
             $category = static::categoryOf($email['to']);
-            $from = static::firstAddress($email['from']);
             if ($category === null || $from === null || $email['automated'] || static::isAutomated($from, $email['subject'])) {
                 return;
             }
@@ -271,6 +277,8 @@ class TomYumTickets
             'attachments' => $truncated ? [] : $message->attachments,
             'rfc_id' => $message->messageId(),
             'reply_to' => $message->replyTo(),
+            'auth_results' => implode(' ; ', $message->headerAll('authentication-results') ?: $message->headerAll('arc-authentication-results')),
+            'auth_results_list' => $message->headerAll('authentication-results') ?: $message->headerAll('arc-authentication-results'),
             // Too big to fetch whole: the panel says so.
             'is_summary' => $truncated,
             'received_at' => $receivedAt ?? Carbon::now(),
@@ -812,6 +820,164 @@ class TomYumTickets
     private static function firstAddress(string $text): ?string
     {
         return preg_match('/[\w.+-]+@[\w.-]+\.\w+/', strtolower($text), $match) ? $match[0] : null;
+    }
+
+    /** Whether $address belongs to ppy.sh or any subdomain of ppy.sh. */
+    public static function isPpyDomain(string $address): bool
+    {
+        $at = strrpos($address, '@');
+        if ($at === false) {
+            return false;
+        }
+        $domain = strtolower(trim(substr($address, $at + 1), " \t\r\n>."));
+
+        return $domain === 'ppy.sh' || str_ends_with($domain, '.ppy.sh');
+    }
+
+    /** Deterministic keyword flags for @ppy.sh mail alerts (never stores the email body). */
+    private const PPY_ALERT_KEYWORDS = [
+        'dmca' => '/\bdmca\b/i',
+        'copyright' => '/\bcopyright\w*/i',
+        'trademark' => '/\btrademarks?\b/i',
+        'legal' => '/\blegal\b/i',
+        'takedown' => '/\btake[- ]?downs?\b/i',
+        'infringement' => '/\binfring\w*/i',
+        'cease' => '/\bcease\b/i',
+        'desist' => '/\bdesist\b/i',
+        'brand' => '/\bbrand(?:ing)?\b/i',
+        'license' => '/\blicen[cs]\w*/i',
+        'security' => '/\bsecurity\b/i',
+        'vulnerability' => '/\bvulnerabilit\w*/i',
+        'abuse' => '/\babuse\b/i',
+        'urgent' => '/\burgent\b/i',
+        'bancho' => '/\bbancho\b/i',
+        'api' => '/\bapi\b/i',
+        'client' => '/\bclients?\b/i',
+        'certificate' => '/\bcertificates?\b/i',
+    ];
+
+    /**
+     * Evaluates raw Authentication-Results headers for @ppy.sh authenticity:
+     * requires dkim=pass for ppy.sh (or *.ppy.sh) AND (dmarc=pass or spf=pass for ppy.sh), with no dmarc=fail.
+     *
+     * @param list<string>|string $authHeaders
+     * @return array{bool, string} [verified, authSummary]
+     */
+    public static function verifyPpyAuth(array|string $authHeaders): array
+    {
+        $list = is_array($authHeaders)
+            ? array_values(array_filter(array_map('trim', $authHeaders), fn ($h) => $h !== ''))
+            : (trim($authHeaders) === '' ? [] : [trim($authHeaders)]);
+        if ($list === []) {
+            return [false, 'unverified'];
+        }
+
+        // Keep only contiguous top headers from the receiving MX's own authserv-id so sender-injected
+        // Authentication-Results further down in the header block cannot spoof a pass.
+        $topAuthServ = strtolower(trim(strtok($list[0], ';') ?: ''));
+        $trusted = [];
+        foreach ($list as $header) {
+            $serv = strtolower(trim(strtok($header, ';') ?: ''));
+            if ($topAuthServ !== '' && $serv !== $topAuthServ) {
+                break;
+            }
+            $trusted[] = $header;
+        }
+
+        $dkimPpyPass = false;
+        $spfPpyPass = false;
+        $dmarcPpyPass = false;
+        $dmarcFail = false;
+        $seen = [];
+
+        foreach ($trusted as $header) {
+            foreach (explode(';', $header) as $clause) {
+                $clause = trim($clause);
+                if (preg_match('/\bspf\s*=\s*([a-z0-9_-]+)/i', $clause, $m)) {
+                    $status = strtolower($m[1]);
+                    $seen['spf'] ??= "spf={$status}";
+                    if ($status === 'pass' && preg_match('/(?:@|=|\bdomain\s+of\s+[^\s@]*@)(?:[\w-]+\.)*ppy\.sh\b/i', $clause)) {
+                        $spfPpyPass = true;
+                    }
+                }
+                if (preg_match('/\bdkim\s*=\s*([a-z0-9_-]+)/i', $clause, $m)) {
+                    $status = strtolower($m[1]);
+                    if ($status === 'pass' && preg_match('/\bheader\.(?:d|i)\s*=\s*"?(?:[^";\s@]*@)?(?:[\w-]+\.)*ppy\.sh\b/i', $clause)) {
+                        $dkimPpyPass = true;
+                        $seen['dkim'] = 'dkim=pass';
+                    } else {
+                        $seen['dkim'] ??= "dkim={$status}";
+                    }
+                }
+                if (preg_match('/\bdmarc\s*=\s*([a-z0-9_-]+)/i', $clause, $m)) {
+                    $status = strtolower($m[1]);
+                    $seen['dmarc'] ??= "dmarc={$status}";
+                    if ($status === 'fail') {
+                        $dmarcFail = true;
+                    } elseif ($status === 'pass') {
+                        if (!preg_match('/\bheader\.from\s*=\s*"?([^";\s]+)/i', $clause, $fm)
+                            || static::isPpyDomain('x@'.$fm[1])) {
+                            $dmarcPpyPass = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        $verified = $dkimPpyPass && ($dmarcPpyPass || $spfPpyPass) && !$dmarcFail;
+        $summary = $seen === [] ? 'unverified' : implode(' ', array_values($seen));
+
+        return [$verified, mb_substr($summary, 0, 255)];
+    }
+
+    /** Deterministic keyword scan across subject + body + quoted text (only matched labels are returned). */
+    public static function detectPpyFlags(string $text): ?string
+    {
+        $matched = [];
+        foreach (static::PPY_ALERT_KEYWORDS as $label => $pattern) {
+            if (preg_match($pattern, $text) === 1) {
+                $matched[] = $label;
+            }
+        }
+
+        return $matched === [] ? null : mb_substr(implode(', ', $matched), 0, 255);
+    }
+
+    private static function recordPpyMailAlert(string $from, array $email): void
+    {
+        if (DB::table('tomyum_mail_alerts')->where('mail_message_id', $email['id'])->exists()) {
+            return;
+        }
+
+        $authInput = $email['auth_results_list'] ?? ($email['auth_results'] ?? '');
+        [$verified, $authSummary] = static::verifyPpyAuth($authInput);
+        $scanText = ($email['subject'] ?? '')."\n".($email['body'] ?? '')."\n".($email['quoted'] ?? '');
+        $flags = static::detectPpyFlags($scanText);
+
+        preg_match_all('/[\w.+-]+@[\w.-]+\.\w+/', strtolower((string) ($email['to'] ?? '')), $toMatches);
+        $recipients = array_values(array_unique($toMatches[0]));
+        $toAddress = $recipients !== []
+            ? implode(', ', $recipients)
+            : (trim((string) ($email['to'] ?? '')) ?: '(unknown)');
+
+        $name = trim((string) ($email['name'] ?? ''));
+        $subject = trim((string) ($email['subject'] ?? '')) ?: '(no subject)';
+        $now = Carbon::now();
+
+        DB::table('tomyum_mail_alerts')->insertOrIgnore([
+            'mail_message_id' => mb_substr((string) $email['id'], 0, 191),
+            'from_address' => mb_substr($from, 0, 255),
+            'from_name' => $name !== '' && strcasecmp($name, $from) !== 0 ? mb_substr($name, 0, 255) : null,
+            'to_address' => mb_substr($toAddress, 0, 500),
+            'subject' => mb_substr($subject, 0, 255),
+            'verified' => $verified,
+            'auth_summary' => $authSummary,
+            'flags' => $flags,
+            'status' => 'open',
+            'received_at' => $email['received_at'] ?? $now,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
     }
 
     /**

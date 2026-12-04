@@ -22,6 +22,7 @@ class TomYumMailMessage
     /**
      * @param array<string, string> $headers lower-case names, the first of each
      * @param list<array{filename: ?string, mime: string, content_id: ?string, inline: bool, data: string}> $attachments
+     * @param array<string, list<string>> $headerLists lower-case names, every occurrence top-to-bottom
      */
     private function __construct(
         public readonly array $headers,
@@ -29,12 +30,13 @@ class TomYumMailMessage
         public readonly ?string $quoted,
         public readonly ?string $html,
         public readonly array $attachments,
+        public readonly array $headerLists = [],
     ) {
     }
 
     public static function parse(string $raw): static
     {
-        [$headers, $body] = static::split($raw);
+        [$headers, $body, $headerLists] = static::split($raw);
         $found = ['plain' => null, 'html' => null, 'attachments' => []];
         static::walk($headers, $body, $found);
 
@@ -50,12 +52,19 @@ class TomYumMailMessage
             $quoted === null ? null : mb_substr($quoted, 0, static::MAX_TEXT),
             $html,
             $found['attachments'],
+            $headerLists,
         );
     }
 
     public function header(string $name): string
     {
         return $this->headers[strtolower($name)] ?? '';
+    }
+
+    /** @return list<string> every occurrence of header $name, top-to-bottom. */
+    public function headerAll(string $name): array
+    {
+        return $this->headerLists[strtolower($name)] ?? [];
     }
 
     /** The display name in a From header ("Name <a@b>" → Name), or ''. */
@@ -105,28 +114,32 @@ class TomYumMailMessage
             || str_starts_with(strtolower(trim($this->header('content-type'))), 'multipart/report');
     }
 
-    /** [headers, body] of a message or MIME part. */
+    /** [headers, body, headerLists] of a message or MIME part. */
     private static function split(string $raw): array
     {
         $raw = str_replace("\r\n", "\n", $raw);
         if (str_starts_with($raw, "\n")) {
             // A part with no headers (plain text by default).
-            return [[], substr($raw, 1)];
+            return [[], substr($raw, 1), []];
         }
         $end = strpos($raw, "\n\n");
         $head = $end === false ? $raw : substr($raw, 0, $end);
         $body = $end === false ? '' : substr($raw, $end + 2);
 
         $headers = [];
+        $headerLists = [];
         foreach (preg_split('/\n(?![ \t])/', $head) as $line) {
             if (!str_contains($line, ':')) {
                 continue;
             }
             [$name, $value] = explode(':', $line, 2);
-            $headers[strtolower(trim($name))] ??= static::decodeHeader(trim(preg_replace('/\n[ \t]+/', ' ', $value)));
+            $key = strtolower(trim($name));
+            $decoded = static::decodeHeader(trim(preg_replace('/\n[ \t]+/', ' ', $value)));
+            $headers[$key] ??= $decoded;
+            $headerLists[$key][] = $decoded;
         }
 
-        return [$headers, $body];
+        return [$headers, $body, $headerLists];
     }
 
     private static function decodeHeader(string $value): string
