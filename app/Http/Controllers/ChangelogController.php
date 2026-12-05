@@ -271,6 +271,14 @@ class ChangelogController extends Controller
             }
         }
 
+        // TomYum: Somtum.Client's Options version label opens /home/changelog/<DISPLAY_VERSION>-somtum<N>
+        // (e.g. 20261118.1-somtum6 on Stable, 20261118-somtum6 on Cutting Edge), while osu_builds stores
+        // the server build name (b20261118.1somtum6 / b20261118somtum6cuttingedge). Also fall back to the
+        // stream's newest public build when a silent hotpatch has no changelog row of its own.
+        if ($build === null) {
+            $build = $this->resolveSomtumClientBuild((string) $version);
+        }
+
         // When there's no build found, strip everything but numbers and dots then search again.
         // 404 if still nothing found.
         if ($build === null) {
@@ -392,6 +400,34 @@ class ChangelogController extends Controller
             'commentBundle',
             'updateStreams',
         ));
+    }
+
+    private function resolveSomtumClientBuild(string $version): ?Build
+    {
+        if (preg_match('/^b?(\d{8}(?:\.\d+)?)(?:cuttingedge)?-?somtum(\d+)(cuttingedge)?$/i', $version, $m) !== 1) {
+            return null;
+        }
+
+        $base = $m[1];
+        $num = $m[2];
+        $explicitCe = stripos($version, 'cuttingedge') !== false;
+
+        $candidates = $explicitCe
+            ? ["b{$base}somtum{$num}cuttingedge", "b{$base}somtum{$num}", "{$base}-somtum{$num}", "{$base}somtum{$num}"]
+            : ["b{$base}somtum{$num}", "b{$base}somtum{$num}cuttingedge", "{$base}-somtum{$num}", "{$base}somtum{$num}"];
+
+        foreach ($candidates as $candidate) {
+            $found = Build::default()->where('version', '=', $candidate)->first();
+            if ($found !== null) {
+                return $found;
+            }
+        }
+
+        // Fallback for silent hotpatches (e.g. somtum7 without its own changelog entry): open the stream's latest build.
+        $streamName = ($explicitCe || !str_contains($base, '.')) ? 'cuttingedge' : 'stable';
+        $stream = UpdateStream::where('name', '=', $streamName)->first();
+
+        return $stream?->builds()->default()->orderBy('build_id', 'desc')->first();
     }
 
     private function buildJson(Build $build): array
