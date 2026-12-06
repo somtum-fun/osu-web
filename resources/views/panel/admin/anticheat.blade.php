@@ -360,7 +360,6 @@
         <div class="tomyum-panel__card" id="otd-filters">
             <h2>
                 <i class="fas fa-pen-nib"></i>OpenTabletDriver filter masterlist
-                <span class="tomyum-panel__badge tomyum-panel__badge--success">AKATSUKI POLICY</span>
             </h2>
             <p class="tomyum-panel__hint">
                 pkms queries OpenTabletDriver's live daemon over IPC (<code>GetSettings</code> / <code>GetTablets</code>) — falling back to <code>settings.json</code> and the Plugins folder only when OTD is running but its IPC can't be reached (pkms 0.8.0+, marked "from settings.json").
