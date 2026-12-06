@@ -35,8 +35,8 @@ interface UserJsonAvailableIncludes {
   beatmaps_modded_count: number;
   beatmapset_status_counts: BeatmapsetStatusCountsJson;
   blocks: UserRelationJson[];
-  // TomYum: the hover card's numbers, in their default ruleset.
-  card_statistics: UserStatisticsJson & { medal_count: number; ruleset: Ruleset };
+  // TomYum: the hover card's numbers, in their default ruleset (or default Relax/Autopilot variant).
+  card_statistics: UserStatisticsJson & { medal_count: number; ruleset: Ruleset | 'fruitsrx' | 'osuap' | 'osurx' | 'taikorx' };
   comments_count: number;
   country: CountryJson | null;
   cover: UserCoverJson;

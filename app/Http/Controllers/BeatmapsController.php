@@ -476,6 +476,8 @@ class BeatmapsController extends Controller
             }
             static::assertSupporterOnlyOptions(\Auth::user(), $type, []);
 
+            $sort = get_string(request('sort')) === 'pp' && $customRuleset->ranksByPp() ? 'pp' : 'score';
+
             return \App\Libraries\TomYumCustomRulesetScores::beatmapLeaderboard(
                 Beatmap::with('beatmapset')->findOrFail($id),
                 $customRuleset,
@@ -483,6 +485,7 @@ class BeatmapsController extends Controller
                 array_values(array_filter(get_arr(request('mods'), 'get_string') ?? [])),
                 static::DEFAULT_SCORE_INCLUDES,
                 \App\Libraries\TomYumCustomRulesets::variant(get_string(request('variant'))),
+                $sort,
             );
         }
         if (($lazerVariant = \App\Libraries\TomYumModeScores::variant($mode)) !== null) {

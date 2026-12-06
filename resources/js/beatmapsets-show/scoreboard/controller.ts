@@ -25,11 +25,13 @@ export type ScoreboardVariant = 'vn' | 'rx' | 'ap';
 // TomYum: a board ordered by pp or by score. Relax/Autopilot start by pp, Vanilla by score.
 export type ScoreboardSort = 'pp' | 'score';
 
-export const defaultSort = (variant: ScoreboardVariant): ScoreboardSort => variant === 'vn' ? 'score' : 'pp';
+export const defaultSort = (variant: ScoreboardVariant, customRanking?: 'pp' | 'score' | null): ScoreboardSort =>
+  customRanking != null ? 'score' : (variant === 'vn' ? 'score' : 'pp');
 
 // TomYum: Relax/Autopilot boards are by pp only: stable's and lazer's scores there come from two
-// scoring systems that can't be compared. Vanilla boards sort either way.
-export const sortsFor = (variant: ScoreboardVariant): ScoreboardSort[] => variant === 'vn' ? ['pp', 'score'] : ['pp'];
+// scoring systems that can't be compared. Vanilla boards sort either way, as do pp-ranked custom rulesets.
+export const sortsFor = (variant: ScoreboardVariant, customRanking?: 'pp' | 'score' | null): ScoreboardSort[] =>
+  customRanking != null ? (customRanking === 'score' ? ['score'] : ['score', 'pp']) : (variant === 'vn' ? ['pp', 'score'] : ['pp']);
 
 export const variantsByRuleset: Partial<Record<string, ScoreboardVariant[]>> = {
   fruits: ['vn', 'rx'],
@@ -61,16 +63,21 @@ interface StoredState {
 
 export default class Controller {
   @observable currentType: ScoreboardType = 'global';
+  // TomYum: a custom lazer ruleset's board (from the website's own scores), on osu! maps.
+  @observable customRuleset: string | null = null;
   @observable enabledMods = new Set<string>();
   @observable sort: ScoreboardSort = 'score';
   @observable variant: ScoreboardVariant = 'vn';
-  // TomYum: a custom lazer ruleset's board (by score, from the website's own scores), on osu! maps.
-  @observable customRuleset: string | null = null;
 
   @observable private allData: Partial<Record<string, BeatmapScoresJson>> = {};
   private readonly disposers = new Set<(() => void) | undefined>();
   private xhr: JQuery.jqXHR<BeatmapScoresJson> | null = null;
   @observable private xhrState: 'error' | 'loading' | null = null;
+
+  @computed
+  get customRulesetRanking(): 'pp' | 'score' | null {
+    return this.customRuleset == null ? null : (this.getCustomRulesetRanking(this.customRuleset) ?? 'pp');
+  }
 
   get beatmap() {
     return this.getBeatmap();
@@ -108,7 +115,11 @@ export default class Controller {
     return supporterTypes.has(this.currentType) || this.enabledMods.size > 0;
   }
 
-  constructor(private readonly container: HTMLElement, private readonly getBeatmap: () => BeatmapExtendedJson) {
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly getBeatmap: () => BeatmapExtendedJson,
+    private readonly getCustomRulesetRanking: (slug: string) => 'pp' | 'score' | null = () => null,
+  ) {
     let storedState: StoredState | null = null;
     try {
       storedState = JSON.parse(this.container.dataset.scoreboardState ?? 'null') as (StoredState | null);
@@ -122,7 +133,9 @@ export default class Controller {
       this.enabledMods = new Set(storedState.enabledMods);
       this.variant = storedState.variant ?? 'vn';
       this.customRuleset = storedState.customRuleset ?? null;
-      this.sort = storedState.sort != null && sortsFor(this.variant).includes(storedState.sort) ? storedState.sort : defaultSort(this.variant);
+      this.sort = storedState.sort != null && sortsFor(this.variant, this.customRulesetRanking).includes(storedState.sort)
+        ? storedState.sort
+        : defaultSort(this.variant, this.customRulesetRanking);
     }
 
     makeObservable(this);
@@ -178,24 +191,18 @@ export default class Controller {
 
     if (options.customRuleset !== undefined) {
       this.customRuleset = options.customRuleset;
-      // A custom ruleset's boards (Normal, Relax, Autopilot alike) are by score, as osu!'s (pp is shown, not sorted by).
-      if (options.customRuleset != null) {
-        this.sort = 'score';
-      } else {
-        this.sort = defaultSort(this.variant);
-      }
+      this.sort = defaultSort(this.variant, this.customRulesetRanking);
     }
 
     if (options.variant != null) {
-      // Each board starts in its own order (pp for Relax/Autopilot, score for Vanilla); a custom ruleset's
-      // are all by score.
+      // Each board starts in its own order (pp for Relax/Autopilot, score for Vanilla and custom rulesets).
       if (options.variant !== this.variant) {
-        this.sort = this.customRuleset != null ? 'score' : defaultSort(options.variant);
+        this.sort = defaultSort(options.variant, this.customRulesetRanking);
       }
       this.variant = options.variant;
     }
 
-    if (options.sort != null && sortsFor(this.variant).includes(options.sort)) {
+    if (options.sort != null && sortsFor(this.variant, this.customRulesetRanking).includes(options.sort)) {
       this.sort = options.sort;
     }
 
@@ -212,7 +219,7 @@ export default class Controller {
       data: {
         mode: this.customRuleset ?? beatmap.mode,
         mods: [...this.enabledMods],
-        sort: this.customRuleset != null ? 'score' : this.sort,
+        sort: this.sort,
         type: this.currentType,
         variant: this.variant === 'vn' ? undefined : this.variant,
       },

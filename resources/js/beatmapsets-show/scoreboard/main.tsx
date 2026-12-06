@@ -34,9 +34,10 @@ const maniaConvertMods = new Set(['1K', '2K', '3K', '4K', '5K', '6K', '7K', '8K'
 const variantLabels: Record<ScoreboardVariant, string> = { ap: 'Autopilot', rx: 'Relax', vn: 'Vanilla' };
 const sortLabels: Record<ScoreboardSort, string> = { pp: 'pp', score: 'Score' };
 
-// TomYum: the custom lazer rulesets' mods (null: unknown) and boards (the page's mode bar picks one).
+// TomYum: the custom lazer rulesets' mods (null: unknown), ranking mode, and boards (the page's mode bar picks one).
 interface CustomRulesetJson {
   mods: { acronym: string; name: string; type: string }[] | null;
+  ranking?: 'pp' | 'score';
   slug: string;
   variants: ('autopilot' | 'relax' | 'vanilla')[];
 }
@@ -104,7 +105,11 @@ export default class Main extends React.Component<Props> {
 
   constructor(props: Props) {
     super(props);
-    this.controller = new Controller(this.props.container, () => this.props.beatmap);
+    this.controller = new Controller(
+      this.props.container,
+      () => this.props.beatmap,
+      (slug) => customRulesets.find((ruleset) => ruleset.slug === slug)?.ranking ?? 'pp',
+    );
     if (this.controller.customRuleset !== props.customRuleset) {
       this.controller.setCurrent({ customRuleset: props.customRuleset, resetMods: true });
     }
@@ -215,8 +220,8 @@ export default class Main extends React.Component<Props> {
   }
 
   // TomYum: one row under the board tabs: Vanilla / Relax / Autopilot (for the rulesets that have
-  // them, and for a custom ruleset's boards on osu! maps) and, on Vanilla, the order (by pp or by score),
-  // as small buttons like the listing's "Sort by". A custom ruleset's boards are by score only.
+  // them, and for a custom ruleset's boards on osu! maps) and the order (by pp or by score),
+  // as small buttons like the listing's "Sort by". Custom rulesets ranked by score stay score-only.
   private renderOptions() {
     if (!this.controller.beatmap.is_scoreable) return null;
 
@@ -226,6 +231,7 @@ export default class Main extends React.Component<Props> {
     const variants = this.controller.customRuleset != null
       ? (customBoards != null && customBoards.length > 1 ? customBoards : null)
       : variantsByRuleset[this.controller.beatmap.mode];
+    const sorts = sortsFor(this.controller.variant, this.controller.customRulesetRanking);
 
     return (
       <div className='sort beatmapset-scoreboard__options'>
@@ -245,10 +251,10 @@ export default class Main extends React.Component<Props> {
           </div>
         }
 
-        {this.controller.customRuleset == null && sortsFor(this.controller.variant).length > 1 &&
+        {sorts.length > 1 &&
         <div className='sort__items'>
           <span className='sort__item sort__item--title'>{trans('sort._')}</span>
-          {sortsFor(this.controller.variant).map((sort) => (
+          {sorts.map((sort) => (
             <button
               key={sort}
               className={classWithModifiers('sort__item', 'button', { active: this.controller.sort === sort })}
@@ -267,7 +273,10 @@ export default class Main extends React.Component<Props> {
 
   private renderScores() {
     // TomYum: top cards show pp when sorted by pp on a map that gives pp.
-    const byPp = this.controller.sort === 'pp' && shouldShowPp(this.controller.beatmap);
+    const byPp = this.controller.sort === 'pp'
+      && shouldShowPp(this.controller.beatmap)
+      && this.controller.customRulesetRanking !== 'score'
+      && !this.data.scores.some((score) => score.tomyum_hides_pp);
 
     return (
       <div>

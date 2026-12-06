@@ -48,12 +48,13 @@ class TomYumCustomRulesetScores
      *
      * @param string[] $mods Acronyms: only plays with exactly these mods ('NM': none); empty: all.
      */
-    public static function beatmapLeaderboard(Beatmap $beatmap, TomYumCustomRuleset $ruleset, string $type, array $mods, array $includes, string $variant = 'vanilla'): array
+    public static function beatmapLeaderboard(Beatmap $beatmap, TomYumCustomRuleset $ruleset, string $type, array $mods, array $includes, string $variant = 'vanilla', string $sort = 'score'): array
     {
         if ($beatmap->approved <= 0 || (int) $beatmap->playmode !== Beatmap::MODES['osu']) {
             return ['scores' => []];
         }
 
+        $sort = $sort === 'pp' && $ruleset->ranksByPp() ? 'pp' : 'score';
         $viewer = auth()->user();
         $country = null;
         if ($type === 'country') {
@@ -71,7 +72,7 @@ class TomYumCustomRulesetScores
             return ['scores' => []];
         }
 
-        $best = static::bestPerUser($beatmap->getKey(), $ruleset->id, $userIds, $mods, $variant, $country);
+        $best = static::bestPerUser($beatmap->getKey(), $ruleset->id, $userIds, $mods, $variant, $country, $sort);
         $top = array_slice($best, 0, static::BOARD_SIZE);
         $scores = Score::with(['beatmap', 'user.country', 'user.team'])->whereIn('id', array_column($top, 'id'))->get()->keyBy('id');
         $transformer = new ScoreTransformer(false);
@@ -162,6 +163,7 @@ class TomYumCustomRulesetScores
 
         $ranking = [];
         $first = (max(1, $page) - 1) * static::RANKINGS_PAGE;
+        $totalRanked = $rankings['total'];
         foreach ($rows as $index => $row) {
             $user = $users[$row['user_id']] ?? null;
             if ($user === null) {
@@ -170,14 +172,16 @@ class TomYumCustomRulesetScores
             $p = $plays[$row['user_id']] ?? null;
             $b = $best[$row['user_id']] ?? null;
             $accuracy = (float) ($b->accuracy ?? 0);
+            $globalRank = $first + $index + 1;
             $ranking[] = [
                 'accuracy' => $accuracy,
                 'count_100' => 0,
                 'count_300' => 0,
                 'count_50' => 0,
                 'count_miss' => 0,
-                'global_rank' => $first + $index + 1,
+                'global_rank' => $globalRank,
                 'global_rank_exp' => null,
+                'global_rank_percent' => $totalRanked > 0 ? $globalRank / $totalRanked : null,
                 'grade_counts' => [
                     'a' => (int) ($b->a ?? 0),
                     's' => (int) ($b->s ?? 0),
@@ -617,10 +621,10 @@ class TomYumCustomRulesetScores
     }
 
     /**
-     * Each player's best play of the map in the ruleset (by score, the earlier play on a tie), best first:
+     * Each player's best play of the map in the ruleset (by score or pp, the earlier play on a tie), best first:
      * [['id', 'user_id', 'total_score'], ...].
      */
-    private static function bestPerUser(int $beatmapId, int $rulesetId, ?array $userIds, array $mods, string $variant = 'vanilla', ?string $country = null): array
+    private static function bestPerUser(int $beatmapId, int $rulesetId, ?array $userIds, array $mods, string $variant = 'vanilla', ?string $country = null, string $sort = 'score'): array
     {
         $bindings = [$beatmapId, $rulesetId];
         $filter = ' AND '.TomYumCustomRulesets::variantSql($variant);
@@ -650,14 +654,17 @@ class TomYumCustomRulesetScores
             }
         }
 
+        $innerOrderBy = $sort === 'pp' ? 's.pp IS NULL, s.pp DESC, s.total_score DESC, s.id' : 's.total_score DESC, s.id';
+        $outerOrderBy = $sort === 'pp' ? 'pp IS NULL, pp DESC, total_score DESC, id' : 'total_score DESC, id';
+
         $rows = DB::select(
             "SELECT id, user_id, total_score FROM (
-              SELECT s.id, s.user_id, s.total_score,
-                ROW_NUMBER() OVER (PARTITION BY s.user_id ORDER BY s.total_score DESC, s.id) AS place
+              SELECT s.id, s.user_id, s.total_score, s.pp,
+                ROW_NUMBER() OVER (PARTITION BY s.user_id ORDER BY {$innerOrderBy}) AS place
               FROM scores s
               JOIN phpbb_users u ON u.user_id = s.user_id AND u.user_warnings = 0 AND u.user_type = 0
               WHERE s.beatmap_id = ? AND s.ruleset_id = ? AND s.passed = 1 AND s.preserve = 1 AND s.ranked = 1{$filter}
-            ) best WHERE place = 1 ORDER BY total_score DESC, id",
+            ) best WHERE place = 1 ORDER BY {$outerOrderBy}",
             $bindings,
         );
 

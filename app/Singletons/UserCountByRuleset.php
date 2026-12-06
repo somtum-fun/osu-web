@@ -28,9 +28,12 @@ class UserCountByRuleset
     {
         $counts = ['active' => [], 'all' => []];
         foreach (Beatmap::MODES as $rulesetName => $rulesetId) {
-            $counts['active'][$rulesetName] = (int) CountryStatistics::where('mode', $rulesetId)->sum('user_count');
-            $counts['all'][$rulesetName] = UserStatistics\Model
-                ::getClass($rulesetName)
+            $active = (int) CountryStatistics::where('mode', $rulesetId)->sum('user_count');
+            $statsClass = UserStatistics\Model::getClass($rulesetName);
+            $counts['active'][$rulesetName] = $active > 0
+                ? $active
+                : $statsClass::where('rank_score', '>', 0)->count();
+            $counts['all'][$rulesetName] = $statsClass
                 ::select('user_id')
                 ->count();
         }
