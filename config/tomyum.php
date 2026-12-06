@@ -9,6 +9,7 @@ return [
 
     // Pla-ra: the sidecar that works out custom lazer rulesets' stars and pp (TomYum's services/TomYum.Plara).
     'plara_url' => env('TOMYUM_PLARA_URL', 'http://plara:9100'),
+    'plara_key' => presence(env('TOMYUM_PLARA_KEY')),
 
     // The server's name where the website speaks for it (support ticket mail, the maintenance notice).
     'server_name' => presence(env('TOMYUM_SERVER_NAME')) ?? 'TomYum',

@@ -10,6 +10,7 @@ namespace App\Libraries;
 use App\Models\Solo\Score;
 use App\Models\TomYumCustomRuleset;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
@@ -47,7 +48,7 @@ class TomYumPlara
     public static function status(): array
     {
         try {
-            $response = Http::timeout(3)->acceptJson()->get(rtrim($GLOBALS['cfg']['tomyum']['plara_url'], '/').'/version');
+            $response = static::request(3)->get(rtrim($GLOBALS['cfg']['tomyum']['plara_url'], '/').'/version');
             $running = $response->successful() ? $response->json() : null;
         } catch (ConnectionException) {
             $running = null;
@@ -85,7 +86,7 @@ class TomYumPlara
     public static function ppCalc(TomYumCustomRuleset $ruleset, int $beatmapId, array $mods, array $accuracies, int $misses): ?array
     {
         try {
-            $response = Http::timeout(60)->acceptJson()->post(rtrim($GLOBALS['cfg']['tomyum']['plara_url'], '/').'/pp-calc', [
+            $response = static::request(60)->post(rtrim($GLOBALS['cfg']['tomyum']['plara_url'], '/').'/pp-calc', [
                 'assembly' => $ruleset->assembly,
                 'download_url' => $ruleset->download_url,
                 'sha256' => $ruleset->sha256,
@@ -113,7 +114,7 @@ class TomYumPlara
 
         $data = $score->data;
         try {
-            $response = Http::timeout(120)->acceptJson()->post(rtrim($GLOBALS['cfg']['tomyum']['plara_url'], '/').'/pp', [
+            $response = static::request(120)->post(rtrim($GLOBALS['cfg']['tomyum']['plara_url'], '/').'/pp', [
                 'assembly' => $ruleset->assembly,
                 'download_url' => $ruleset->download_url,
                 'sha256' => $ruleset->sha256,
@@ -131,5 +132,15 @@ class TomYumPlara
         }
 
         return $response->successful() ? $response->json() : null;
+    }
+
+    private static function request(int $timeout): PendingRequest
+    {
+        $request = Http::timeout($timeout)->acceptJson();
+        $key = trim((string) ($GLOBALS['cfg']['tomyum']['plara_key'] ?? ''));
+
+        return $key !== ''
+            ? $request->withHeaders(['X-Plara-Key' => $key])
+            : $request;
     }
 }
