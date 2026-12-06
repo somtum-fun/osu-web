@@ -290,7 +290,8 @@ class TomYumCustomRulesetScores
             return [null, null];
         };
         $sort = static::sort(null, $ruleset);
-        [$globalRank, $row] = $find(static::allRanked($ruleset, null, $variant, $sort));
+        $allRanked = static::allRanked($ruleset, null, $variant, $sort);
+        [$globalRank, $row] = $find($allRanked);
         $countryRank = $row !== null && $user->country_acronym !== null
             ? $find(static::allRanked($ruleset, $user->country_acronym, $variant, $sort))[0]
             : null;
@@ -301,6 +302,7 @@ class TomYumCustomRulesetScores
             // None shown for a ruleset ranked by score.
             'pp' => $ruleset->ranksByPp() ? ($row['pp'] ?? 0) : 0,
             'global_rank' => $globalRank,
+            'total_ranked' => count($allRanked),
             'country_rank' => $countryRank,
             'ranked_score' => $row['ranked_score'] ?? 0,
             'maps' => $row['maps'] ?? 0,
@@ -461,6 +463,7 @@ class TomYumCustomRulesetScores
             'country_rank' => $standing['country_rank'],
             'global_rank' => $standing['global_rank'],
             'global_rank_exp' => null,
+            'global_rank_percent' => $standing['global_rank'] !== null && $standing['total_ranked'] > 0 ? $standing['global_rank'] / $standing['total_ranked'] : null,
             'grade_counts' => [
                 'a' => (int) ($best->a ?? 0),
                 's' => (int) ($best->s ?? 0),

@@ -41,7 +41,7 @@ class UserCountByRuleset
 
     public function get(bool $activeOnly, ?string $rulesetName): ?int
     {
-        $data = $this->memoize(__FUNCTION__, fn (): ?array => \Cache::get(static::KEY));
+        $data = $this->memoize(__FUNCTION__, fn (): array => \Cache::remember(static::KEY, 86400, fn (): array => static::getFromDb()));
 
         return $data[$activeOnly ? 'active' : 'all'][$rulesetName ?? '_all'] ?? null;
     }
