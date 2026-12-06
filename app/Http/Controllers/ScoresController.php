@@ -216,7 +216,12 @@ class ScoresController extends Controller
      */
     public function tomyumPp($scoreId)
     {
-        $score = Score::whereKey(static::parseIdOrFail($scoreId))->whereHas('beatmap')->firstOrFail();
+        $score = Score::whereKey(static::parseIdOrFail($scoreId))
+            ->visibleUsers()
+            ->where('preserve', true)
+            ->whereHas('beatmap')
+            ->firstOrFail();
+        \App\Libraries\TomYumHeldScores::ensureVisible($score->getKey(), auth('api')->user() ?? auth()->user());
         $beatmap = $score->beatmap;
         $ranked = in_array($beatmap->approved, [Beatmapset::STATES['ranked'], Beatmapset::STATES['approved']], true);
         // A custom lazer ruleset's play has no pp (its boards are by score).

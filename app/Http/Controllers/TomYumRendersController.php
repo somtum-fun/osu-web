@@ -27,6 +27,10 @@ class TomYumRendersController extends Controller
     {
         $id = get_int($scoreId) ?? abort(404);
         $tomyumId = TomYumModeScores::tomyumId($id);
+        if ($tomyumId === null) {
+            Score::whereKey($id)->visibleUsers()->where('preserve', true)->firstOrFail();
+            \App\Libraries\TomYumHeldScores::ensureVisible($id, \Auth::user());
+        }
         if (static::hasDroidMod($id, $tomyumId)) {
             return response()->json([
                 'render' => null,

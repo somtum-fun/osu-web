@@ -476,7 +476,7 @@ Route::group(['middleware' => ['web']], function () {
         Route::get('rx/{score}/download', 'TomYumScoresController@download')->name('tomyum.download');
         Route::get('rx/{score}', 'TomYumScoresController@show')->name('tomyum');
         // TomYum: replay renders (o!rdr) from score pages.
-        Route::post('{score}/render', 'TomYumRendersController@store')->name('render');
+        Route::post('{score}/render', 'TomYumRendersController@store')->name('render')->middleware('throttle:30,1');
         Route::get('{score}/render', 'TomYumRendersController@watch')->name('render.watch');
         Route::get('{score}/download', 'ScoresController@download')->name('download');
         Route::get('{ruleset}/{score}/download', 'ScoresController@download')->name('download-legacy');
@@ -1039,7 +1039,7 @@ Route::group(['as' => 'api.', 'prefix' => 'api', 'middleware' => ['api', Throttl
 
             Route::get('{ruleset}/{score}', 'ScoresController@show')->name('show-legacy');
             // TomYum: a play's pp as Reprise counts it (or would, on a map without pp), for Reprise Lazer's results screen.
-            Route::get('{score}/tomyum-pp', 'ScoresController@tomyumPp')->name('tomyum-pp');
+            Route::get('{score}/tomyum-pp', 'ScoresController@tomyumPp')->name('tomyum-pp')->middleware('throttle:60,1');
             Route::get('{score}', 'ScoresController@show')->name('show');
 
             Route::get('/', 'ScoresController@index');
