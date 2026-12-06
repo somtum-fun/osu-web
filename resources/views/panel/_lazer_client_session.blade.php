@@ -1,12 +1,24 @@
 {{-- TomYum: the player's lazer guard session (TomYum GET /_admin/users/{id}/lazer-client), beside stable's pkms one. Staff only. --}}
 @php
-    $lazerLevel = $lazerClient['level'] ?? null;
+    $lazerEnded = (bool) ($lazerClient['ended'] ?? false);
+    $lazerLapsed = !$lazerEnded && (bool) ($lazerClient['lapsed'] ?? false);
+    $lazerLevel = $lazerEnded && ($lazerClient['level'] ?? null) === 'unverified'
+        ? 'ended'
+        : ($lazerClient['level'] ?? null);
     $lazerBadge = match ($lazerLevel) {
         'verified' => 'tomyum-panel__badge--success',
         'flagged' => 'tomyum-panel__badge--error',
         'unverified' => 'tomyum-panel__badge--warn',
         default => '',
     };
+    $lazerDetails = $lazerClient['details'] ?? null;
+    $lazerSummary = $lazerClient['summary'] ?? null;
+    if (is_string($lazerSummary) && is_string($lazerDetails) && $lazerDetails !== '') {
+        $lazerSummary = str_replace(' — ' . $lazerDetails, '', $lazerSummary);
+    }
+    if (is_string($lazerSummary) && is_string($lazerClient['pkmsDetails'] ?? null) && trim($lazerClient['pkmsDetails']) !== '') {
+        $lazerSummary = str_replace(' [' . trim($lazerClient['pkmsDetails']) . ']', '', $lazerSummary);
+    }
     $lazerWhen = fn (?string $at) => $at === null ? '—' : timeago(Carbon\Carbon::parse($at));
 @endphp
 <style>
@@ -23,22 +35,24 @@
         <i class="fas fa-shield-alt"></i>Lazer client guard
         @if ($lazerClient !== null)
             <span class="tomyum-panel__badge {{ $lazerBadge }}">{{ strtoupper((string) ($lazerLevel ?? 'unknown')) }}</span>
-            @if ($lazerClient['lapsed'] ?? false)
+            @if ($lazerEnded && $lazerLevel !== 'ended')
+                <span class="tomyum-panel__badge">ENDED</span>
+            @elseif ($lazerLapsed)
                 <span class="tomyum-panel__badge">LAPSED</span>
             @endif
         @endif
     </h2>
     <p class="tomyum-panel__hint">
         The guard's session for the player's lazer client (TumThai), and the pkms build it carries where there is one.
-        Lapsed: it stopped reporting.
+        Ended: game closed cleanly. Lapsed: it stopped reporting.
     </p>
     @if ($lazerClientMissing ?? false)
         <p class="tomyum-panel__empty">The game server doesn't report lazer sessions yet (needs TomYum 6a96732 or later).</p>
     @elseif ($lazerClient === null)
         <p class="tomyum-panel__empty">No lazer guard session since the server started (stable only, or hasn't played lazer yet).</p>
     @else
-        @if (present($lazerClient['summary'] ?? null))
-            <p class="lazer-client__summary"><code>{{ $lazerClient['summary'] }}</code></p>
+        @if (present($lazerSummary))
+            <p class="lazer-client__summary"><code>{{ $lazerSummary }}</code></p>
         @endif
         <div class="tomyum-panel__facts">
             <div class="tomyum-panel__fact">
@@ -89,11 +103,17 @@
                 <span class="tomyum-panel__kicker">Last report</span>
                 <span class="tomyum-panel__fact-value">{!! $lazerWhen($lazerClient['lastReportAt'] ?? null) !!}@if (isset($lazerClient['pkmsAt'])) <span class="tomyum-panel__muted">· pkms {!! $lazerWhen($lazerClient['pkmsAt']) !!}</span>@endif</span>
             </div>
-            <div class="tomyum-panel__fact{{ present($lazerClient['details'] ?? null) ? ' tomyum-panel__fact--full' : '' }}">
+            @if (present($lazerClient['pkmsDetails'] ?? null))
+                <div class="tomyum-panel__fact tomyum-panel__fact--full">
+                    <span class="tomyum-panel__kicker">pkms details</span>
+                    <span class="tomyum-panel__fact-value"><code>{{ $lazerClient['pkmsDetails'] }}</code></span>
+                </div>
+            @endif
+            <div class="tomyum-panel__fact{{ present($lazerDetails) ? ' tomyum-panel__fact--full' : '' }}">
                 <span class="tomyum-panel__kicker">Other details</span>
                 <span class="tomyum-panel__fact-value">
-                    @if (present($lazerClient['details'] ?? null))
-                        <code>{{ $lazerClient['details'] }}</code>
+                    @if (present($lazerDetails))
+                        <code>{{ $lazerDetails }}</code>
                     @else
                         <span class="tomyum-panel__muted">—</span>
                     @endif
