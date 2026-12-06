@@ -12,6 +12,7 @@ use App\Libraries\TomYumDownloads;
 use App\Models\Build;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Redis as LaravelRedis;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * TomYum: how many players are online on each client stream, for the changelog ("N users online"
@@ -61,18 +62,17 @@ class TomYumChangelogOnline extends Command
 
         $manifest = TomYumDownloads::manifest();
         $this->syncManifestBuildHashes($manifest);
+        $lazerHashes = $this->lazerHashes($manifest);
         $tachyonHashes = $this->tachyonHashes($manifest);
 
         // No presence feed: nobody on lazer, or the spectator server is down. Either way, 0.
-        foreach ($redis->hGetAll(static::LAZER_PRESENCE_KEY) ?: [] as $payload) {
-            $data = is_string($payload) ? json_decode($payload, true) : null;
-            $versionHash = is_array($data) ? strtolower((string) ($data['version_hash'] ?? '')) : '';
-            if ($versionHash !== '' && isset($tachyonHashes[$versionHash])) {
-                ++$counts['tachyon'];
-            } else {
-                ++$counts['lazer'];
-            }
-        }
+        $lazerCounts = static::classifyPresenceCounts(
+            $redis->hGetAll(static::LAZER_PRESENCE_KEY) ?: [],
+            $lazerHashes,
+            $tachyonHashes,
+        );
+        $counts['tachyon'] += $lazerCounts['tachyon'];
+        $counts['lazer'] += $lazerCounts['lazer'];
 
         foreach ($counts as $stream => $count) {
             $streamId = TomYumChangelog::STREAMS[$stream][0];
@@ -100,15 +100,30 @@ class TomYumChangelogOnline extends Command
         foreach (['lazer' => 6, 'lazer_next' => 15] as $key => $streamId) {
             $version = (string) ($manifest[$key]['version'] ?? '');
             $hash = strtolower((string) ($manifest[$key]['version_hash'] ?? ''));
-            if ($version === '' || preg_match('/^[0-9a-f]{32}$/', $hash) !== 1) {
-                continue;
+            if ($version !== '' && preg_match('/^[0-9a-f]{32}$/', $hash) === 1) {
+                Build::where('stream_id', $streamId)
+                    ->where('version', $version)
+                    ->whereNull('hash')
+                    ->update(['hash' => hex2bin($hash)]);
             }
 
-            Build::where('stream_id', $streamId)
-                ->where('version', $version)
-                ->whereNull('hash')
-                ->update(['hash' => hex2bin($hash)]);
+            $macHash = strtolower((string) ($manifest[$key]['version_hash_macos'] ?? ''));
+            if ($version !== '' && preg_match('/^[0-9a-f]{32}$/', $macHash) === 1 && $macHash !== $hash) {
+                Build::where('stream_id', $streamId)
+                    ->where('version', $version)
+                    ->whereNull('last_hash')
+                    ->update(['last_hash' => hex2bin($macHash)]);
+            }
         }
+    }
+
+    /** @return array<string, true> Lowercase MD5 hashes sent in X-Osu-Version-Hash by TumThai builds. */
+    private function lazerHashes(array $manifest): array
+    {
+        return $this->streamHashes(
+            TomYumChangelog::STREAMS['lazer'][0],
+            (array) ($manifest['lazer'] ?? []),
+        );
     }
 
     /** @return array<string, true> Lowercase MD5 hashes sent in X-Osu-Version-Hash by TumThai!Next builds. */
@@ -119,24 +134,111 @@ class TomYumChangelogOnline extends Command
             $hashes[md5("{$unloggedVersion}-Android")] = true;
         }
 
-        foreach (Build::where('stream_id', TomYumChangelog::STREAMS['tachyon'][0])->get(['version', 'hash']) as $build) {
+        return $hashes + $this->streamHashes(
+            TomYumChangelog::STREAMS['tachyon'][0],
+            (array) ($manifest['lazer_next'] ?? []),
+        );
+    }
+
+    /**
+     * Collects all known version_hash MD5s for a TumThai stream from osu_builds, per-platform
+     * tomyum_lazer_build_files, and the live manifest entry.
+     *
+     * @return array<string, true>
+     */
+    private function streamHashes(int $streamId, array $manifestEntry): array
+    {
+        $hashes = [];
+        $builds = Build::where('stream_id', $streamId)->get(['build_id', 'version', 'hash', 'last_hash']);
+        $buildIds = [];
+
+        foreach ($builds as $build) {
+            $buildIds[] = $build->getKey();
             if (is_string($build->hash) && strlen($build->hash) === 16) {
                 $hashes[strtolower(bin2hex($build->hash))] = true;
+            }
+            if (is_string($build->last_hash) && strlen($build->last_hash) === 16) {
+                $hashes[strtolower(bin2hex($build->last_hash))] = true;
             }
             if (is_string($build->version) && $build->version !== '') {
                 $hashes[md5("{$build->version}-Android")] = true;
             }
         }
 
-        $manifestNextHash = strtolower((string) ($manifest['lazer_next']['version_hash'] ?? ''));
-        if (preg_match('/^[0-9a-f]{32}$/', $manifestNextHash) === 1) {
-            $hashes[$manifestNextHash] = true;
+        if ($buildIds !== [] && Schema::hasColumn('tomyum_lazer_build_files', 'version_hash')) {
+            $platformHashes = \DB::table('tomyum_lazer_build_files')
+                ->whereIn('build_id', $buildIds)
+                ->whereNotNull('version_hash')
+                ->pluck('version_hash');
+
+            foreach ($platformHashes as $platformHash) {
+                $platformHash = strtolower((string) $platformHash);
+                if (preg_match('/^[0-9a-f]{32}$/', $platformHash) === 1) {
+                    $hashes[$platformHash] = true;
+                }
+            }
         }
-        $manifestNextVersion = (string) ($manifest['lazer_next']['version'] ?? '');
-        if ($manifestNextVersion !== '') {
-            $hashes[md5("{$manifestNextVersion}-Android")] = true;
+
+        foreach (static::manifestEntryVersionHashes($manifestEntry) as $manifestHash) {
+            $hashes[$manifestHash] = true;
         }
 
         return $hashes;
+    }
+
+    /**
+     * Extracts all valid MD5 version hashes (version_hash, version_hash_macos, version_hashes.*,
+     * and Android stand-in) from a manifest entry.
+     *
+     * @return list<string>
+     */
+    public static function manifestEntryVersionHashes(array $entry): array
+    {
+        $hashes = [];
+        foreach ([$entry['version_hash'] ?? null, $entry['version_hash_macos'] ?? null] as $single) {
+            $single = strtolower((string) $single);
+            if (preg_match('/^[0-9a-f]{32}$/', $single) === 1) {
+                $hashes[] = $single;
+            }
+        }
+        foreach ((array) ($entry['version_hashes'] ?? []) as $platformHash) {
+            $platformHash = strtolower((string) $platformHash);
+            if (preg_match('/^[0-9a-f]{32}$/', $platformHash) === 1) {
+                $hashes[] = $platformHash;
+            }
+        }
+        $version = (string) ($entry['version'] ?? '');
+        if ($version !== '') {
+            $hashes[] = md5("{$version}-Android");
+        }
+
+        return array_values(array_unique($hashes));
+    }
+
+    /**
+     * Counts presence entries belonging to TumThai!Next (tachyon) vs TumThai (lazer), ignoring unknown builds.
+     *
+     * @param iterable<mixed> $payloads
+     * @param array<string, true> $lazerHashes
+     * @param array<string, true> $tachyonHashes
+     * @return array{lazer: int, tachyon: int}
+     */
+    public static function classifyPresenceCounts(iterable $payloads, array $lazerHashes, array $tachyonHashes): array
+    {
+        $counts = ['lazer' => 0, 'tachyon' => 0];
+        foreach ($payloads as $payload) {
+            $data = is_string($payload) ? json_decode($payload, true) : null;
+            $versionHash = is_array($data) ? strtolower((string) ($data['version_hash'] ?? '')) : '';
+            if ($versionHash === '') {
+                continue;
+            }
+            if (isset($tachyonHashes[$versionHash])) {
+                ++$counts['tachyon'];
+            } elseif (isset($lazerHashes[$versionHash])) {
+                ++$counts['lazer'];
+            }
+        }
+
+        return $counts;
     }
 }

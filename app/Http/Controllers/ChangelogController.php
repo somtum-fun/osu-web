@@ -364,17 +364,31 @@ class ChangelogController extends Controller
     {
 
         $stream = UpdateStream::where('name', '=', $streamName)->firstOrFail();
+        $relations = [
+            'defaultChangelogs.user',
+            'defaultChangelogEntries.githubUser.user',
+            'defaultChangelogEntries.repository',
+            // TomYum: the player a change written on the changelog panel credits.
+            'defaultChangelogEntries.tomyumUser',
+        ];
         $build = $stream
             ->builds()
             ->default()
             ->where('version', $version)
-            ->with([
-                'defaultChangelogs.user',
-                'defaultChangelogEntries.githubUser.user',
-                'defaultChangelogEntries.repository',
-                // TomYum: the player a change written on the changelog panel credits.
-                'defaultChangelogEntries.tomyumUser',
-            ])->firstOrFail();
+            ->with($relations)
+            ->first();
+
+        if ($build === null) {
+            $resolved = $this->resolveSomtumClientBuild((string) $version, $stream);
+            if ($resolved !== null) {
+                $resolved->load($relations);
+                $build = $resolved;
+            }
+        }
+
+        if ($build === null) {
+            throw (new \Illuminate\Database\Eloquent\ModelNotFoundException())->setModel(Build::class, [$version]);
+        }
         $buildJson = $this->buildJson($build);
 
         if (is_json_request()) {
@@ -402,7 +416,7 @@ class ChangelogController extends Controller
         ));
     }
 
-    private function resolveSomtumClientBuild(string $version): ?Build
+    private function resolveSomtumClientBuild(string $version, ?UpdateStream $stream = null): ?Build
     {
         if (preg_match('/^b?(\d{8}(?:\.\d+)?)(?:cuttingedge)?-?somtum(\d+)(cuttingedge)?$/i', $version, $m) !== 1) {
             return null;
@@ -416,11 +430,17 @@ class ChangelogController extends Controller
             ? ["b{$base}somtum{$num}cuttingedge", "b{$base}somtum{$num}", "{$base}-somtum{$num}", "{$base}somtum{$num}"]
             : ["b{$base}somtum{$num}", "b{$base}somtum{$num}cuttingedge", "{$base}-somtum{$num}", "{$base}somtum{$num}"];
 
+        $query = fn () => $stream !== null ? $stream->builds()->default() : Build::default();
+
         foreach ($candidates as $candidate) {
-            $found = Build::default()->where('version', '=', $candidate)->first();
+            $found = $query()->where('version', '=', $candidate)->first();
             if ($found !== null) {
                 return $found;
             }
+        }
+
+        if ($stream !== null) {
+            return null;
         }
 
         // Fallback for silent hotpatches (e.g. somtum7 without its own changelog entry): open the stream's latest build.

@@ -9,6 +9,7 @@ namespace App\Libraries;
 
 use App\Models\Build;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * TomYum: TumThai's releases as client builds, by the version_hash it sends with a play.
@@ -90,14 +91,18 @@ class TomYumLazerBuilds
                 'allow_performance' => true,
             ]);
             $files = TomYumLazerFiles::fromManifest($manifest[$key]);
+            $versionHashes = TomYumLazerFiles::versionHashesFromManifest($manifest[$key]);
             $filesNote = $files === [] ? 'no files hashes' : count($files).' files hashes';
+            if ($versionHashes !== []) {
+                $filesNote .= ', '.count($versionHashes).' version hashes';
+            }
             if ($dryRun) {
                 $id = $build->exists ? $build->getKey() : 'new';
                 $done[] = "{$key}: {$version} {$hash} build {$id} would be {$what}; {$filesNote}";
                 continue;
             }
             $build->save();
-            TomYumLazerFiles::record($build->getKey(), $files);
+            TomYumLazerFiles::record($build->getKey(), $files, $versionHashes);
             $done[] = "{$key}: {$version} {$hash} build {$build->getKey()} {$what}; {$filesNote}";
         }
 
@@ -191,6 +196,15 @@ class TomYumLazerBuilds
             $plays = \DB::table('score_tokens')->whereIn('build_id', $ids)
                 ->selectRaw('build_id, COUNT(*) AS total, SUM(created_at >= ?) AS week, MAX(created_at) AS last', [$since])
                 ->groupBy('build_id')->get()->keyBy('build_id');
+            $platformVersionHashes = Schema::hasColumn('tomyum_lazer_build_files', 'version_hash') && $ids !== []
+                ? \DB::table('tomyum_lazer_build_files')
+                    ->whereIn('build_id', $ids)
+                    ->whereNotNull('version_hash')
+                    ->get(['build_id', 'platform', 'version_hash'])
+                    ->groupBy('build_id')
+                    ->map(fn ($rows) => $rows->mapWithKeys(fn ($r) => [$r->platform => strtolower((string) $r->version_hash)])->all())
+                    ->all()
+                : [];
 
             $streams[$key] = $builds->values()->map(fn (Build $build, int $i) => [
                 'build_id' => $build->getKey(),
@@ -198,6 +212,7 @@ class TomYumLazerBuilds
                 'hash' => is_string($build->hash) && strlen($build->hash) === 16 ? bin2hex($build->hash) : null,
                 'android_hash' => md5("{$build->version}-Android"),
                 'macos_hash' => is_string($build->last_hash) && strlen($build->last_hash) === 16 ? bin2hex($build->last_hash) : null,
+                'version_hashes' => $platformVersionHashes[$build->getKey()] ?? [],
                 'date' => $build->date,
                 'private' => (bool) $build->private,
                 'counts' => (bool) $build->allow_ranking && (bool) $build->allow_performance,
@@ -220,6 +235,7 @@ class TomYumLazerBuilds
     {
         return \Cache::remember(static::CACHE_KEY, static::CACHE_SECONDS, function () {
             $map = [];
+            $entriesByBuildId = [];
 
             foreach (static::STREAMS as $key => $streamId) {
                 $builds = Build::where('stream_id', $streamId)
@@ -238,12 +254,26 @@ class TomYumLazerBuilds
                         'stream' => $key,
                         'status' => $i < static::CURRENT ? 'current' : 'outdated',
                     ];
+                    $entriesByBuildId[$build->getKey()] = $entry;
                     // the desktop dll, the macOS apps' (built elsewhere, see register), and Android's stand-in for it
                     $map[strtolower(bin2hex($build->hash))] ??= $entry;
                     if (is_string($build->last_hash) && strlen($build->last_hash) === 16) {
                         $map[strtolower(bin2hex($build->last_hash))] ??= $entry;
                     }
                     $map[md5("{$build->version}-Android")] ??= $entry;
+                }
+            }
+
+            if ($entriesByBuildId !== [] && Schema::hasColumn('tomyum_lazer_build_files', 'version_hash')) {
+                $platformRows = \DB::table('tomyum_lazer_build_files')
+                    ->whereNotNull('version_hash')
+                    ->get(['build_id', 'version_hash']);
+
+                foreach ($platformRows as $row) {
+                    $versionHash = strtolower((string) $row->version_hash);
+                    if ($versionHash !== '' && isset($entriesByBuildId[$row->build_id])) {
+                        $map[$versionHash] ??= $entriesByBuildId[$row->build_id];
+                    }
                 }
             }
 

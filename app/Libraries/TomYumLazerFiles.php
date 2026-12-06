@@ -9,6 +9,7 @@ namespace App\Libraries;
 
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * TomYum: TumThai's game files. With a score token request TumThai sends files_hash, one digest over its game files
@@ -41,16 +42,54 @@ class TomYumLazerFiles
         return $files;
     }
 
-    /** @param array<string, string> $files platform => digest */
-    public static function record(int $buildId, array $files): void
+    /** @return array<string, string> platform => osu.Game.dll MD5, from a manifest entry's version_hashes. */
+    public static function versionHashesFromManifest(array $entry): array
     {
+        $hashes = [];
+        foreach ((array) ($entry['version_hashes'] ?? []) as $platform => $hash) {
+            $hash = strtolower((string) $hash);
+            if (in_array($platform, static::PLATFORMS, true) && preg_match('/\A[0-9a-f]{32}\z/', $hash) === 1) {
+                $hashes[$platform] = $hash;
+            }
+        }
+
+        return $hashes;
+    }
+
+    /**
+     * @param array<string, string> $files         platform => files_hash (sha256)
+     * @param array<string, string> $versionHashes platform => version_hash (md5)
+     */
+    public static function record(int $buildId, array $files, array $versionHashes = []): void
+    {
+        $hasVersionHash = $versionHashes !== [] && Schema::hasColumn('tomyum_lazer_build_files', 'version_hash');
+
         foreach ($files as $platform => $hash) {
+            $row = ['build_id' => $buildId, 'platform' => $platform, 'files_hash' => $hash];
+            $update = ['files_hash'];
+            if ($hasVersionHash && isset($versionHashes[$platform])) {
+                $row['version_hash'] = $versionHashes[$platform];
+                $update[] = 'version_hash';
+            }
             \DB::table('tomyum_lazer_build_files')->upsert(
-                [['build_id' => $buildId, 'platform' => $platform, 'files_hash' => $hash]],
+                [$row],
                 ['build_id', 'platform'],
-                ['files_hash'],
+                $update,
             );
         }
+
+        if ($hasVersionHash) {
+            foreach ($versionHashes as $platform => $versionHash) {
+                if (!isset($files[$platform])) {
+                    \DB::table('tomyum_lazer_build_files')->upsert(
+                        [['build_id' => $buildId, 'platform' => $platform, 'files_hash' => null, 'version_hash' => $versionHash]],
+                        ['build_id', 'platform'],
+                        ['version_hash'],
+                    );
+                }
+            }
+        }
+
         \Cache::forget(static::CACHE_KEY);
     }
 
@@ -135,6 +174,8 @@ class TomYumLazerFiles
     private static function known(): array
     {
         return \Cache::remember(static::CACHE_KEY, static::CACHE_SECONDS, fn () => \DB::table('tomyum_lazer_build_files')
+            ->whereNotNull('files_hash')
+            ->where('files_hash', '<>', '')
             ->get(['build_id', 'platform', 'files_hash'])
             ->mapWithKeys(fn ($row) => [strtolower($row->files_hash) => "{$row->build_id} {$row->platform}"])
             ->all());

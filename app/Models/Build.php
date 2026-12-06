@@ -297,6 +297,17 @@ class Build extends Model implements CommentableInterface
             return $this->version;
         }
 
-        return preg_replace('#[^0-9.]#', '', $this->version);
+        $version = (string) $this->version;
+        // TomYum: preserve the -next suffix on TumThai!Next releases.
+        if ($this->updateStream?->name === 'tachyon' || str_ends_with($version, '-next')) {
+            return $version;
+        }
+
+        // TomYum: Somtum.Client builds are stored as b20261118.1somtum1 / b20261118somtum1cuttingedge.
+        if (preg_match('/^b(\d+(?:\.\d+)?)somtum(\d+)(?:cuttingedge)?$/i', $version, $m) === 1) {
+            return "{$m[1]}-somtum{$m[2]}";
+        }
+
+        return preg_replace('#[^0-9.]#', '', $version);
     }
 }

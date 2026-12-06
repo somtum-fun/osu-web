@@ -607,7 +607,7 @@ class AdminController extends Controller
     {
         return ext_view('panel.admin.tumthai_builds', [
             'overview' => \App\Libraries\TomYumLazerBuilds::overview(),
-            'enforced' => false,
+            'enforced' => (bool) (config('osu.scores.tomyum_require_client') || config('osu.scores.tomyum_require_files')),
         ]);
     }
 
