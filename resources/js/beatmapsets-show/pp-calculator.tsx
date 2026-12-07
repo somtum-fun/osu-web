@@ -49,7 +49,7 @@ const modRowsFor = (beatmap: BeatmapExtendedJson): string[][] => {
       // A converted map's key count is a mod too.
       return beatmap.convert ? [['EZ', 'NF', 'HT'], ['DT', 'NC', 'DA'], keyMods] : [['EZ', 'NF', 'HT'], ['DT', 'NC', 'DA']];
     default:
-      return [['EZ', 'NF', 'HT'], ['HR', 'DT', 'NC', 'HD', 'FL'], ['RX', 'AP', 'SO', 'DA', 'TD']];
+      return [['EZ', 'NF', 'HT'], ['HR', 'DT', 'NC', 'HD', 'FL'], ['RX', 'AP', 'SO', 'DA', 'TD', 'DR']];
   }
 };
 // A custom ruleset's mods: the rate mods, then the rest (as Pla-ra lists them).
@@ -59,8 +59,9 @@ const customModRows = (mods: string[]): string[][] => [
   mods.filter((acronym) => !rateMods.includes(acronym)),
 ].filter((row) => row.length > 0);
 const exclusive: Partial<Record<string, string[]>> = {
-  AP: ['RX', 'SO'],
+  AP: ['RX', 'SO', 'DR'],
   DC: ['DT', 'NC', 'HT'],
+  DR: ['AP', 'TD'],
   DT: ['NC', 'HT', 'DC'],
   EZ: ['HR'],
   HR: ['EZ'],
@@ -68,6 +69,7 @@ const exclusive: Partial<Record<string, string[]>> = {
   NC: ['DT', 'HT', 'DC'],
   RX: ['AP'],
   SO: ['AP'],
+  TD: ['DR'],
   ...Object.fromEntries(keyMods.map((key) => [key, keyMods.filter((other) => other !== key)])),
 };
 const speedRange: Partial<Record<string, [number, number, number]>> = { DC: [0.5, 0.99, 0.75], DT: [1.01, 2, 1.5], HT: [0.5, 0.99, 0.75], NC: [1.01, 2, 1.5] };

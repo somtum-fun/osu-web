@@ -81,11 +81,6 @@ export default class Main extends React.Component<Props> {
       return own == null ? [] : ['NM', ...own.map((mod) => mod.acronym).filter((acronym) => acronym !== 'RX' && acronym !== 'AP')];
     }
 
-    // TomYum: Relax/Autopilot plays are the game server's, with stable's mods (RX/AP is the board itself).
-    if (this.controller.variant !== 'vn') {
-      return legacyMods[this.controller.beatmap.mode];
-    }
-
     if (core.userPreferences.get('legacy_score_only')) {
       mods = legacyMods[this.controller.beatmap.mode];
     } else {
@@ -94,6 +89,11 @@ export default class Main extends React.Component<Props> {
         .sort((a, b) => (a.index[this.controller.beatmap.mode_int] ?? 0) - (b.index[this.controller.beatmap.mode_int] ?? 0))
         .map((m) => m.acronym);
       mods.unshift('NM');
+    }
+
+    // TomYum: Relax/Autopilot boards imply RX/AP themselves (and Autopilot is incompatible with osu!droid).
+    if (this.controller.variant !== 'vn') {
+      mods = mods.filter((m) => m !== 'RX' && m !== 'AP' && (this.controller.variant !== 'ap' || m !== 'DR'));
     }
 
     if (this.controller.beatmap.mode === 'mania' && !this.controller.beatmap.convert) {

@@ -161,7 +161,7 @@ class TomYumModRankings
                 $rows[] = [
                     'userId' => (int) $userId,
                     'country' => $users[$userId],
-                    'pp' => $weightedPp > 0 ? $weightedPp + 416.6667 * (1 - 0.9994 ** $n) : 0,
+                    'pp' => $weightedPp > 0 ? $weightedPp + (417 - 1 / 3) * (1 - 0.995 ** min($n, 1000)) : 0,
                     'accuracy' => $weightedAcc / (20 * (1 - 0.95 ** $n)),
                     'playCount' => count($plays),
                     // Highest classic score on each map (stable plays keep their own score).
