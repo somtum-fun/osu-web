@@ -125,7 +125,9 @@
             class="u-contents js-react"
             data-props="{{ json_encode([
                 'first_score_rank' => $scores->firstItem(),
+                'ruleset' => $ruleset->slug,
                 'scores' => $scores->items(),
+                'variant' => $variant === 'vanilla' ? null : $variant,
             ]) }}"
             data-react="ranking-top-plays"
         ></div>

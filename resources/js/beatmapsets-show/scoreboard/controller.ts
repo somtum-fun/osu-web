@@ -6,6 +6,7 @@ import { ScoreJsonForBeatmap } from 'interfaces/score-json';
 import { route } from 'laroute';
 import { action, computed, makeObservable, observable, reaction, runInAction } from 'mobx';
 import core from 'osu-core-singleton';
+import { currentUrl } from 'utils/turbolinks';
 import ScoreboardType, { supporterTypes } from './scoreboard-type';
 
 interface SetOptions {
@@ -136,6 +137,16 @@ export default class Controller {
       this.sort = storedState.sort != null && sortsFor(this.variant, this.customRulesetRanking).includes(storedState.sort)
         ? storedState.sort
         : defaultSort(this.variant, this.customRulesetRanking);
+    } else {
+      // TomYum: honour ?variant=rx|ap (or relax|autopilot) when arriving from rankings/top-plays.
+      const urlVariant = new URLSearchParams(currentUrl().search).get('variant')?.toLowerCase();
+      if (urlVariant === 'rx' || urlVariant === 'relax') {
+        this.variant = 'rx';
+        this.sort = defaultSort(this.variant, this.customRulesetRanking);
+      } else if (urlVariant === 'ap' || urlVariant === 'autopilot') {
+        this.variant = 'ap';
+        this.sort = defaultSort(this.variant, this.customRulesetRanking);
+      }
     }
 
     makeObservable(this);
