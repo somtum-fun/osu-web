@@ -132,6 +132,7 @@ return [
             'launcher' => [
                 'recommended' => 'แนะนำ แอปเดียวสำหรับ :client, TumThai!Next, osu!(stable) และไคลเอนต์ปี 2008-2015 และอัปเดตให้อัตโนมัติ',
                 'recommended_linux' => 'แนะนำ แอปเดียวสำหรับ :client, TumThai!Next, osu!(stable) (ผ่าน :winello) และไคลเอนต์ปี 2008-2015 ดาวน์โหลดแล้วรัน :command',
+                'linux_packages' => 'Arch Linux (:aur_link): :aur_command · NixOS: :nix_command',
                 'portable' => 'ไม่อยากติดตั้ง? :link (:size)',
                 'portable_link' => 'ดาวน์โหลดแบบพกพา (portable)',
             ],

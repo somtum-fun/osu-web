@@ -141,6 +141,13 @@
                             ]) !!}
                         @endif
                     </div>
+                    <div class="download-page__text download-page__text--download-launcher">
+                        {!! $tyT('launcher.linux_packages', [
+                            'aur_link' => link_to('https://aur.archlinux.org/packages/somtum-launcher-bin', 'AUR'),
+                            'aur_command' => '<code class="download-page__command">yay -S somtum-launcher-bin</code>',
+                            'nix_command' => '<code class="download-page__command">nix run github:somtum-fun/somtum-launcher</code>',
+                        ]) !!}
+                    </div>
                     @else
                     <div class="download-page__text download-page__text--download-launcher">
                         {!! $tyT('launcher.recommended_linux', [

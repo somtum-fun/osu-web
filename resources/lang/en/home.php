@@ -138,6 +138,7 @@ return [
                 'linux_portable' => 'Or run the download as it is, no install: :command',
                 'linux_arm' => 'On an ARM computer (aarch64)? :link.',
                 'linux_arm_link' => 'Get the ARM version',
+                'linux_packages' => 'Arch Linux (:aur_link): :aur_command · NixOS: :nix_command',
                 'portable' => 'No install wanted? :link (:size).',
                 'portable_link' => 'Get the portable version',
             ],
