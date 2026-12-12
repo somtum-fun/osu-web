@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Jobs\TomYumImportBeatmapJob;
 use App\Libraries\TomYumAdmin;
 use App\Libraries\TomYumBeatmapSync;
 use App\Models\Beatmap;
@@ -222,8 +223,16 @@ class TomYumImportMissingBeatmaps
         };
 
         if (request()->isMethod('GET') && !static::isSingleMapRequest(request())) {
-            // A bulk lookup (song select, the library check): answer now (as "not found" this once) and import after the response.
-            app()->terminating(fn () => $run(static::BACKGROUND_IMPORT_TIMEOUT));
+            // A bulk lookup (song select, the library check): answer now and queue the import on the job worker
+            // so slow/rate-limited beatmap mirrors never tie up FrankenPHP HTTP workers in terminating().
+            dispatch(new TomYumImportBeatmapJob(
+                $type,
+                $value,
+                $user?->getKey(),
+                $via['via'],
+                static::BACKGROUND_IMPORT_TIMEOUT,
+                static::UNKNOWN_TTL,
+            ));
 
             return;
         }
