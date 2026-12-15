@@ -138,6 +138,7 @@ class TomYumLazerMultiPlatformTest extends TestCase
             'version_hashes' => [
                 'windows_x64' => 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
                 'linux_x64' => 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                'ios_arm64' => 'DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD',
                 'linux_arm64' => 'not-an-md5',
                 'unknown_platform' => 'cccccccccccccccccccccccccccccccc',
             ],
@@ -146,6 +147,7 @@ class TomYumLazerMultiPlatformTest extends TestCase
         $this->assertSame([
             'windows_x64' => 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
             'linux_x64' => 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            'ios_arm64' => 'dddddddddddddddddddddddddddddddd',
         ], $parsed);
     }
 
@@ -204,6 +206,31 @@ class TomYumLazerMultiPlatformTest extends TestCase
 
         $overview = TomYumLazerBuilds::overview();
         $this->assertSame('88888888888888888888888888888888', $overview['streams']['lazer_next'][0]['version_hashes']['linux_x64']);
+        $this->assertSame(md5('2026.1206.1-iOS'), $overview['streams']['lazer'][0]['ios_hash']);
+
+        // iOS stand-in hash is matched by lookup() and accepted by TomYumLazerFiles::status() without files_hash.
+        $iosFallback = md5('2026.1206.1-iOS');
+        $this->assertSame('lazer', TomYumLazerBuilds::lookup($iosFallback)['stream']);
+        $this->assertSame('ios', TomYumLazerFiles::status($iosFallback, null));
+
+        // Packed ios_arm64 version_hash (with null files_hash) is also recognized as 'ios' when files_hash is empty.
+        TomYumLazerFiles::record($macIntel['build_id'], [], [
+            'ios_arm64' => 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+        ]);
+        \Cache::forget('tomyum_lazer_builds:v1');
+        $this->assertSame('lazer', TomYumLazerBuilds::lookup('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee')['stream']);
+        $this->assertSame('ios', TomYumLazerFiles::status('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', null));
+        $this->assertSame('changed', TomYumLazerFiles::status('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', str_repeat('f', 64)));
+
+        // If ios_arm64 does record a files_hash, normal ok/changed/missing checking applies.
+        TomYumLazerFiles::record($macIntel['build_id'], [
+            'ios_arm64' => str_repeat('e', 64),
+        ], [
+            'ios_arm64' => 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+        ]);
+        $this->assertSame('ok', TomYumLazerFiles::status('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', str_repeat('e', 64)));
+        $this->assertSame('changed', TomYumLazerFiles::status('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', str_repeat('9', 64)));
+        $this->assertSame('missing', TomYumLazerFiles::status('eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', null));
     }
 
     public function testChangelogOnlineCountsMultiPlatformPresenceAndIgnoresUnknown(): void
@@ -244,8 +271,10 @@ class TomYumLazerMultiPlatformTest extends TestCase
 
         $this->assertArrayHasKey('33333333333333333333333333333333', $lazerHashes);
         $this->assertArrayHasKey(md5('2026.1206.1-Android'), $lazerHashes);
+        $this->assertArrayHasKey(md5('2026.1206.1-iOS'), $lazerHashes);
         $this->assertArrayHasKey('77777777777777777777777777777777', $tachyonHashes);
         $this->assertArrayHasKey(md5('2026.1206.1-next-Android'), $tachyonHashes);
+        $this->assertArrayHasKey(md5('2026.1206.1-next-iOS'), $tachyonHashes);
 
         $counted = TomYumChangelogOnline::classifyPresenceCounts([
             json_encode(['version_hash' => '77777777777777777777777777777777']), // Linux TumThai!Next
@@ -369,5 +398,11 @@ class TomYumLazerMultiPlatformTest extends TestCase
         $this->container->make('config')->set('osu.scores.tomyum_require_client', true);
         $controller->tumthaiBuilds();
         $this->assertTrue($captured[2]['data']['enforced']);
+
+        // Custom ruleset modsRanked unranks RX with perfect_timing: true while keeping default RX ranked.
+        $this->assertTrue(\App\Libraries\TomYumCustomRulesets::modsRanked([['acronym' => 'RX']]));
+        $this->assertTrue(\App\Libraries\TomYumCustomRulesets::modsRanked([['acronym' => 'RX', 'settings' => ['perfect_timing' => false]]]));
+        $this->assertFalse(\App\Libraries\TomYumCustomRulesets::modsRanked([['acronym' => 'RX', 'settings' => ['perfect_timing' => true]]]));
+        $this->assertFalse(\App\Models\Solo\Score::allModsRanked(15, [['acronym' => 'RX', 'settings' => ['perfect_timing' => true]]]));
     }
 }

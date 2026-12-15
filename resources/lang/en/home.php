@@ -154,6 +154,8 @@ return [
                 'not_built' => ':client isn\'t out for :os yet. Pick another platform below.',
                 'macos' => 'Unzip it and move :client to Applications. The first time, right-click :client and choose Open (or System Settings → Privacy &amp; Security → Open Anyway).',
                 'macos_no_update' => 'It doesn\'t update itself yet: download the new version from here when there is one.',
+                'ios' => 'Sideload the <code>.ipa</code> with AltStore, SideStore, or Sideloadly (:guide).',
+                'ios_guide' => 'platform guide',
             ],
 
             'streams' => [

@@ -28,6 +28,14 @@ class TomYumPlara
      */
     public static function apply(Score $score): ?array
     {
+        if (TomYumRankedModSettings::hasUnrankedRelaxSettings($score->data->mods)) {
+            DB::table('scores')->where('id', $score->getKey())->update(['pp' => null, 'ranked' => false]);
+            $score->pp = null;
+            $score->ranked = false;
+
+            return ['pp' => null, 'stars' => null, 'version' => null, 'reason' => 'Relax with Perfect timing is unranked.', 'retry' => false];
+        }
+
         $answer = static::calculate($score);
         if ($answer === null || ($answer['retry'] ?? false)) {
             return $answer;
@@ -113,6 +121,9 @@ class TomYumPlara
         }
 
         $data = $score->data;
+        if (TomYumRankedModSettings::hasUnrankedRelaxSettings($data->mods)) {
+            return ['pp' => null, 'stars' => null, 'version' => null, 'reason' => 'Relax with Perfect timing is unranked.', 'retry' => false];
+        }
         try {
             $response = static::request(120)->post(rtrim($GLOBALS['cfg']['tomyum']['plara_url'], '/').'/pp', [
                 'assembly' => $ruleset->assembly,

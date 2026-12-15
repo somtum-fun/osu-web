@@ -224,6 +224,20 @@ class Mods
             return (object) [];
         }
 
+        if (\App\Libraries\TomYumCustomRulesets::isCustomId($rulesetId)) {
+            $cleanSettings = [];
+            foreach ($settings as $key => $value) {
+                if (count($cleanSettings) >= 32) {
+                    break;
+                }
+                if (is_string($key) && strlen($key) <= 64 && (is_scalar($value) || $value === null)) {
+                    $cleanSettings[$key] = is_string($value) ? mb_substr($value, 0, 100) : $value;
+                }
+            }
+
+            return (object) $cleanSettings;
+        }
+
         $cleanSettings = [];
 
         foreach ($settings as $key => $value) {

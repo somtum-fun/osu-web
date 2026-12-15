@@ -216,6 +216,14 @@
                                 {{ $tyT('lazer.macos_no_update') }}
                             @endif
                         </div>
+                    @elseif ($perPlatform && $lazerPlatform === 'ios')
+                        {{-- TomYum: the iOS build is an unsigned .ipa sideloaded via AltStore / SideStore / Sideloadly. --}}
+                        <div class="download-page__text download-page__text--download-portable">
+                            {!! $tyT('lazer.ios', ['guide' => link_to(wiki_url('Lazer_private_server/Platforms'), $tyT('lazer.ios_guide'))]) !!}
+                            @if (!$ownClient)
+                                {{ $tyT('lazer.macos_no_update') }}
+                            @endif
+                        </div>
                     @endif
                     @endif
                     {{-- TomYum: the launcher patches osu!(stable) itself, so the Somtum Patcher on its own is folded

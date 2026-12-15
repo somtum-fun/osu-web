@@ -318,7 +318,7 @@ class TomYumBranding
     }
 
     /** The platforms a lazer download can be for (the download page's choices), and their portable builds. */
-    public const LAZER_PLATFORMS = ['windows_x64', 'windows_x64_portable', 'macos_arm64', 'macos_x64', 'linux_x64', 'linux_arm64', 'android'];
+    public const LAZER_PLATFORMS = ['windows_x64', 'windows_x64_portable', 'macos_arm64', 'macos_x64', 'linux_x64', 'linux_arm64', 'android', 'ios'];
 
     /**
      * The lazer client's own downloads, one per platform (Admin panel > Branding: "windows_x64 | https://..."

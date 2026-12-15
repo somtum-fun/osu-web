@@ -1902,7 +1902,14 @@
         "Name": "Relax",
         "Description": "No need to remember which key is correct anymore!",
         "Type": "Automation",
-        "Settings": [],
+        "Settings": [
+          {
+            "Name": "perfect_timing",
+            "Type": "boolean",
+            "Label": "Perfect timing",
+            "Description": "Hit every note with perfect timing."
+          }
+        ],
         "IncompatibleMods": [
           "SG",
           "AT",
@@ -2533,7 +2540,14 @@
         "Name": "Relax",
         "Description": "Use the mouse to control the catcher.",
         "Type": "Automation",
-        "Settings": [],
+        "Settings": [
+          {
+            "Name": "perfect_timing",
+            "Type": "boolean",
+            "Label": "Perfect timing",
+            "Description": "Hit every note with perfect timing."
+          }
+        ],
         "IncompatibleMods": [
           "AT",
           "CN",

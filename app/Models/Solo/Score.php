@@ -136,7 +136,7 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
         if (\App\Libraries\TomYumCustomRulesets::isCustomId($rulesetId)) {
             return \App\Libraries\TomYumCustomRulesets::modsRanked($mods, $rulesetId);
         }
-        if (static::hasRelaxMod($mods)) {
+        if (static::hasRelaxMod($mods) || \App\Libraries\TomYumRankedModSettings::hasUnrankedRelaxSettings($mods)) {
             return false;
         }
 
