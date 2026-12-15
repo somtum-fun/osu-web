@@ -1,3 +1,23 @@
+# osu-web (`osu.somtum.fun`)
+
+This repository is the live web frontend for **[osu.somtum.fun](https://osu.somtum.fun)**, open-sourced in compliance with upstream [`ppy/osu-web`](https://github.com/ppy/osu-web)'s **AGPL-3.0** licence.
+
+Not affiliated with ppy Pty Ltd. osu! is a trademark of ppy Pty Ltd; the AGPL-3.0 licence covers the code, not the osu! name, logo, or artwork.
+
+## Why this repo is public & which repo to use
+
+- **Not intended for self-hosting:** It relies on `somtum.fun`-specific private backend endpoints and sidecars (closed-source `TomYum` features, anti-cheat panels, `Pla-ra`, `osu!dan`, etc.) and will not run out-of-the-box on third-party servers.
+- **Want to self-host your own osu! server?** Use **[`somtum-fun/osu-web-tomyum`](https://github.com/somtum-fun/osu-web-tomyum)** paired with **[`somtum-fun/TomYum-OSS`](https://github.com/somtum-fun/TomYum-OSS)** instead. Setup documentation is at [docs.somtum.fun](https://docs.somtum.fun).
+
+## Contributing & Branches (for `somtum.fun` contributors)
+
+- **`master`** — Main development branch. **Always base your branch and open Pull Requests against `master`.**
+- **`prod`** — Production deployment branch tracking what is currently live on `osu.somtum.fun` (updated from `master` during releases; do not target PRs to `prod`).
+
+For `somtum.fun` questions or bug reports, join the **[somtum.fun Discord server](https://discord.gg/U6Ztb3mRyz)** rather than ppy's issue tracker or Discord.
+
+---
+
 # osu!web
 
 [![Tests](https://github.com/ppy/osu-web/actions/workflows/tests.yml/badge.svg)](https://github.com/ppy/osu-web/actions/workflows/tests.yml)
