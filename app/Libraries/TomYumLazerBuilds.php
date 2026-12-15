@@ -211,6 +211,7 @@ class TomYumLazerBuilds
                 'version' => $build->version,
                 'hash' => is_string($build->hash) && strlen($build->hash) === 16 ? bin2hex($build->hash) : null,
                 'android_hash' => md5("{$build->version}-Android"),
+                'ios_hash' => md5("{$build->version}-iOS"),
                 'macos_hash' => is_string($build->last_hash) && strlen($build->last_hash) === 16 ? bin2hex($build->last_hash) : null,
                 'version_hashes' => $platformVersionHashes[$build->getKey()] ?? [],
                 'date' => $build->date,
@@ -255,12 +256,13 @@ class TomYumLazerBuilds
                         'status' => $i < static::CURRENT ? 'current' : 'outdated',
                     ];
                     $entriesByBuildId[$build->getKey()] = $entry;
-                    // the desktop dll, the macOS apps' (built elsewhere, see register), and Android's stand-in for it
+                    // the desktop dll, the macOS apps' (built elsewhere, see register), and Android/iOS stand-ins for it
                     $map[strtolower(bin2hex($build->hash))] ??= $entry;
                     if (is_string($build->last_hash) && strlen($build->last_hash) === 16) {
                         $map[strtolower(bin2hex($build->last_hash))] ??= $entry;
                     }
                     $map[md5("{$build->version}-Android")] ??= $entry;
+                    $map[md5("{$build->version}-iOS")] ??= $entry;
                 }
             }
 

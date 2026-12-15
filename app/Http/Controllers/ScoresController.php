@@ -224,8 +224,9 @@ class ScoresController extends Controller
         \App\Libraries\TomYumHeldScores::ensureVisible($score->getKey(), auth('api')->user() ?? auth()->user());
         $beatmap = $score->beatmap;
         $ranked = in_array($beatmap->approved, [Beatmapset::STATES['ranked'], Beatmapset::STATES['approved']], true);
-        // A custom lazer ruleset's play has no pp (its boards are by score).
-        if (\App\Libraries\TomYumCustomRulesets::isCustomId($score->ruleset_id)) {
+        // A custom lazer ruleset's play has no pp (its boards are by score); Relax with Perfect timing is unranked.
+        if (\App\Libraries\TomYumCustomRulesets::isCustomId($score->ruleset_id)
+            || \App\Libraries\TomYumRankedModSettings::hasUnrankedRelaxSettings($score->data->mods)) {
             return ['pp' => null, 'ranked' => false];
         }
         $acronyms = array_column($score->data->mods, 'acronym');
@@ -313,7 +314,9 @@ class ScoresController extends Controller
         }
 
         // TomYum: on a map without pp, what the play would be worth if it were ranked (greyed out on the page).
-        $scoreJson['tomyum_pp_if_ranked'] = \App\Libraries\TomYumModeScores::ppIfRanked(['website' => $score->getKey()], $score->passed, $score->beatmap);
+        $scoreJson['tomyum_pp_if_ranked'] = \App\Libraries\TomYumRankedModSettings::hasUnrankedRelaxSettings($score->data->mods)
+            ? null
+            : \App\Libraries\TomYumModeScores::ppIfRanked(['website' => $score->getKey()], $score->passed, $score->beatmap);
 
         // TomYum: the play's comments.
         $commentable = $score;

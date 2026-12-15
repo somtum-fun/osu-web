@@ -98,6 +98,30 @@ class TomYumCustomRulesets
     }
 
     /**
+     * Extracts a custom ruleset's SHA-256 from TumThai's `custom_rulesets` parameter ("AssemblyName:sha256,..."),
+     * or null when the assembly isn't listed there.
+     */
+    public static function hashFromCustomRulesets(?string $assembly, mixed $customRulesets): ?string
+    {
+        if (!is_string($assembly) || trim($assembly) === '' || !is_string($customRulesets) || trim($customRulesets) === '') {
+            return null;
+        }
+        $wanted = preg_replace('/\.dll$/i', '', trim($assembly));
+        foreach (explode(',', $customRulesets) as $entry) {
+            $parts = explode(':', trim($entry), 2);
+            if (count($parts) !== 2) {
+                continue;
+            }
+            $name = preg_replace('/\.dll$/i', '', trim($parts[0]));
+            if (strcasecmp($name, $wanted) === 0) {
+                return trim($parts[1]);
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Refuses a score token for a custom ruleset that isn't turned on, or whose DLL isn't the pinned one (by the SHA-256
      * TumThai sends as ruleset_hash): the game shows why under "Score will not be submitted".
      */
@@ -190,9 +214,12 @@ class TomYumCustomRulesets
         return $out;
     }
 
-    /** Whether a custom ruleset's play with these mods counts on the leaderboards (no automation mods). */
+    /** Whether a custom ruleset's play with these mods counts on the leaderboards (no automation mods or unranked RX settings). */
     public static function modsRanked(array $mods, mixed $rulesetId = null): bool
     {
+        if (TomYumRankedModSettings::hasUnrankedRelaxSettings($mods)) {
+            return false;
+        }
         $slug = static::find($rulesetId)?->slug;
         $unranked = [...static::UNRANKED_MODS, ...($slug === null ? [] : (static::RULESET_UNRANKED_MODS[strtolower($slug)] ?? []))];
         foreach ($mods as $mod) {

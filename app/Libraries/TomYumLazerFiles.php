@@ -22,9 +22,11 @@ use Illuminate\Support\Facades\Schema;
  */
 class TomYumLazerFiles
 {
-    public const PLATFORMS = ['windows_x64', 'linux_x64', 'linux_arm64', 'macos_arm64', 'macos_x64'];
+    public const PLATFORMS = ['windows_x64', 'linux_x64', 'linux_arm64', 'macos_arm64', 'macos_x64', 'ios_arm64'];
 
     private const CACHE_KEY = 'tomyum_lazer_build_files:v1';
+
+    private const PACKED_IOS_CACHE_KEY = 'tomyum_lazer_build_files:ios_packed:v1';
 
     private const CACHE_SECONDS = 300;
 
@@ -91,6 +93,7 @@ class TomYumLazerFiles
         }
 
         \Cache::forget(static::CACHE_KEY);
+        \Cache::forget(static::PACKED_IOS_CACHE_KEY);
     }
 
     public static function required(): bool
@@ -99,17 +102,27 @@ class TomYumLazerFiles
     }
 
     /**
-     * What a play's files say: 'ok' (a release's), 'android' (none to check), 'missing' (nothing sent) or 'changed'.
+     * What a play's files say: 'ok' (a release's), 'android' / 'ios' (none to check), 'missing' (nothing sent) or 'changed'.
      */
     public static function status(?string $versionHash, ?string $filesHash): string
     {
+        $cleanVersionHash = strtolower(trim((string) $versionHash));
         $build = TomYumLazerBuilds::lookup($versionHash);
-        if ($build['version'] !== null && strtolower(trim((string) $versionHash)) === md5("{$build['version']}-Android")) {
-            return 'android';
+        if ($build['version'] !== null) {
+            if ($cleanVersionHash === md5("{$build['version']}-Android")) {
+                return 'android';
+            }
+            if ($cleanVersionHash === md5("{$build['version']}-iOS")) {
+                return 'ios';
+            }
         }
 
         $filesHash = strtolower(trim((string) $filesHash));
         if ($filesHash === '') {
+            if ($cleanVersionHash !== '' && isset(static::iosPackedVersionHashes()[$cleanVersionHash])) {
+                return 'ios';
+            }
+
             return 'missing';
         }
 
@@ -137,7 +150,7 @@ class TomYumLazerFiles
             'custom_rulesets' => is_string($custom) ? substr($custom, 0, 2000) : null,
             'enforced' => static::required(),
         ];
-        if ($status === 'ok' || $status === 'android') {
+        if (in_array($status, ['ok', 'android', 'ios'], true)) {
             \Log::info('tomyum lazer files', $context);
 
             return;
@@ -179,5 +192,24 @@ class TomYumLazerFiles
             ->get(['build_id', 'platform', 'files_hash'])
             ->mapWithKeys(fn ($row) => [strtolower($row->files_hash) => "{$row->build_id} {$row->platform}"])
             ->all());
+    }
+
+    /** @return array<string, int> version_hash => build_id for packed ios_arm64 builds without a files_hash. */
+    private static function iosPackedVersionHashes(): array
+    {
+        return \Cache::remember(static::PACKED_IOS_CACHE_KEY, static::CACHE_SECONDS, function () {
+            if (!Schema::hasColumn('tomyum_lazer_build_files', 'version_hash')) {
+                return [];
+            }
+
+            return \DB::table('tomyum_lazer_build_files')
+                ->where('platform', 'ios_arm64')
+                ->whereNotNull('version_hash')
+                ->where('version_hash', '<>', '')
+                ->where(fn ($q) => $q->whereNull('files_hash')->orWhere('files_hash', ''))
+                ->pluck('build_id', 'version_hash')
+                ->mapWithKeys(fn ($buildId, $vh) => [strtolower((string) $vh) => (int) $buildId])
+                ->all();
+        });
     }
 }

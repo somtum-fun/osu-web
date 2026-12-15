@@ -25,7 +25,7 @@
         {{ $tyT('streams.same') }}
         @if ($lazerPlatform === 'windows_x64')
             {{ $tyT('streams.switch_windows') }}
-        @elseif ($lazerPlatform === 'android')
+        @elseif (in_array($lazerPlatform, ['android', 'ios'], true))
             {{ $tyT('streams.switch_android') }}
         @else
             {{ $tyT('streams.switch_other') }}

@@ -162,6 +162,7 @@ class TomYumChangelogOnline extends Command
             }
             if (is_string($build->version) && $build->version !== '') {
                 $hashes[md5("{$build->version}-Android")] = true;
+                $hashes[md5("{$build->version}-iOS")] = true;
             }
         }
 
@@ -210,6 +211,7 @@ class TomYumChangelogOnline extends Command
         $version = (string) ($entry['version'] ?? '');
         if ($version !== '') {
             $hashes[] = md5("{$version}-Android");
+            $hashes[] = md5("{$version}-iOS");
         }
 
         return array_values(array_unique($hashes));

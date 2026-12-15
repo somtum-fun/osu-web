@@ -67,7 +67,7 @@ class HomeController extends Controller
 
     public function getDownload()
     {
-        // TomYum: TumThai (lazer) is built for Windows, Linux, macOS and Android.
+        // TomYum: TumThai (lazer) is built for Windows, Linux, macOS, Android and iOS.
         $lazerPlatformNames = [
             'windows_x64' => 'Windows (x64)',
             'macos_arm64' => 'macOS (Apple Silicon)',
@@ -75,6 +75,7 @@ class HomeController extends Controller
             'linux_x64' => 'Linux (x64)',
             'linux_arm64' => 'Linux (ARM64)',
             'android' => 'Android',
+            'ios' => 'iOS / iPadOS',
         ];
 
         // TomYum: the client's own downloads per platform (Admin panel > Branding): only those platforms.
@@ -83,26 +84,29 @@ class HomeController extends Controller
             $lazerPlatformNames = array_intersect_key($lazerPlatformNames, $lazerFiles);
         }
 
+        $manifest = TomYumDownloads::manifest();
+
         $platform = get_string(request('platform'));
         if ($platform === null || !array_key_exists($platform, $lazerPlatformNames)) {
             $deviceDetector = new DeviceDetector(\Request::header('User-Agent') ?? '');
             $deviceDetector->parse();
+            $hasIos = isset($lazerPlatformNames['ios']) && (isset($lazerFiles['ios']) || isset($manifest['lazer']['ios']) || isset($manifest['lazer_next']['ios']));
             $platform = match ($deviceDetector->getOs('family')) {
                 'GNU/Linux' => 'linux_x64',
                 'Android' => 'android',
+                'iOS', 'iPadOS' => $hasIos ? 'ios' : 'windows_x64',
                 // TomYum: browsers on Apple Silicon still say "Intel", so Macs get the Apple Silicon build; Intel is in the list.
                 'Mac' => 'macos_arm64',
                 default => 'windows_x64',
             };
         }
 
-        $manifest = TomYumDownloads::manifest();
         // TomYum: TumThai's two streams, TumThai and TumThai!Next (lazer_next: the same game on
         // tumthai-framework), picked with ?stream=next (or ?stream=tumthai). Only the file host's builds have
         // TumThai!Next. Phones get TumThai!Next unless they ask: it's the one that runs well there.
         $ownClient = $lazerFiles !== [] || TomYumBranding::downloadsLazerUrl() !== null;
         $hasNext = !$ownClient && isset($manifest['lazer_next'][$platform]);
-        $defaultStream = $platform === 'android' ? 'next' : 'tumthai';
+        $defaultStream = in_array($platform, ['android', 'ios'], true) ? 'next' : 'tumthai';
         $requestedStream = get_string(request('stream'));
         $stream = $hasNext ? (in_array($requestedStream, ['tumthai', 'next'], true) ? $requestedStream : $defaultStream) : 'tumthai';
         $release = $manifest[$stream === 'next' ? 'lazer_next' : 'lazer'] ?? [];

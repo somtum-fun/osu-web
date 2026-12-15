@@ -76,7 +76,8 @@
                         last play {{ $build['last_play'] ?? 'never' }} ·
                         build #{{ $build['build_id'] }}<br>
                         Windows/Linux: <code title="{{ $build['hash'] }}">{{ $short($build['hash']) }}</code> ·
-                        Android: <code title="{{ $build['android_hash'] }}">{{ $short($build['android_hash']) }}</code>
+                        Android: <code title="{{ $build['android_hash'] }}">{{ $short($build['android_hash']) }}</code> ·
+                        iOS: <code title="{{ $build['ios_hash'] }}">{{ $short($build['ios_hash']) }}</code>
                         @if ($build['macos_hash'] !== null)
                             · macOS: <code title="{{ $build['macos_hash'] }}">{{ $short($build['macos_hash']) }}</code>
                         @endif
