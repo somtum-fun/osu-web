@@ -311,17 +311,22 @@ export default class Controller {
   apiSetDefaultGameMode() {
     this.xhr.setDefaultGameMode?.abort();
 
+    const customDefault = this.customRuleset == null
+      ? null
+      : (this.customVariant === 'vanilla' ? this.customRuleset.slug : `${this.customRuleset.slug}:${this.customVariant}`);
+    const playmode = customDefault ?? this.variant ?? this.currentMode;
+
     const xhr = $.ajax(route('account.options'), {
       data: {
         user: {
-          // TomYum: the Relax/Autopilot mode shown, if any (saved as its ruleset plus the variant).
-          playmode: this.variant ?? this.currentMode,
+          // TomYum: the Relax/Autopilot variant or custom ruleset shown, if any.
+          playmode,
         },
       },
       method: 'PUT',
     }).done(action(() => {
-      this.state.user.playmode = this.currentMode;
-      this.state.user.tomyum_default_variant = this.variant;
+      this.state.user.playmode = customDefault == null ? this.currentMode : 'osu';
+      this.state.user.tomyum_default_variant = customDefault ?? this.variant;
       this.saveState();
     })) as JQuery.jqXHR<CurrentUserJson>;
 

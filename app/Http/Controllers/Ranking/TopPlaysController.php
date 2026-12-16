@@ -24,6 +24,14 @@ class TopPlaysController extends Controller
     public function show(?string $rulesetName = null): Response
     {
         if ($rulesetName === null) {
+            if (($defaultCustom = \App\Libraries\TomYumModeScores::defaultCustomRuleset(\Auth::user())) !== null) {
+                return ujs_redirect(route('rankings.custom-rulesets', array_filter([
+                    'slug' => $defaultCustom[0]->slug,
+                    'type' => 'top_plays',
+                    'variant' => $defaultCustom[1] === 'vanilla' ? null : $defaultCustom[1],
+                ])));
+            }
+
             return ujs_redirect(route('rankings.top-plays', ['mode' => default_mode()]));
         }
 

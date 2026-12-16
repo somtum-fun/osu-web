@@ -7,6 +7,7 @@
 import PopupMenu from 'components/popup-menu';
 import PopupMenuState from 'components/popup-menu-state';
 import * as React from 'react';
+import { trans } from 'utils/lang';
 
 export interface CustomRulesetEntry {
   href?: string;
@@ -17,6 +18,7 @@ export interface CustomRulesetEntry {
 
 interface Props {
   current: string | null;
+  defaultSlug?: string | null;
   entries: CustomRulesetEntry[];
   // Picks one in place (the link is followed when not given).
   onSelect?: (slug: string) => void;
@@ -47,13 +49,37 @@ export default class CustomRulesetTabs extends React.Component<Props> {
     }
 
     const current = this.props.entries.find((entry) => entry.slug === this.props.current);
+    const defaultEntry = this.props.defaultSlug == null
+      ? undefined
+      : this.props.entries.find((entry) => entry.slug === this.props.defaultSlug);
 
     return (
       <>
+        {defaultEntry != null && defaultEntry.slug !== current?.slug &&
+          <li>
+            <a className='game-mode-link' data-slug={defaultEntry.slug} href={defaultEntry.href ?? '#'} onClick={this.onClickEntry}>
+              <CustomRulesetIcon icon={defaultEntry.icon} name={defaultEntry.name} />
+              <span
+                className='game-mode-link__icon'
+                title={trans('users.show.edit.default_playmode.is_default_tooltip')}
+              >
+                <span className='fas fa-star' />
+              </span>
+            </a>
+          </li>
+        }
         {current != null &&
           <li>
             <a className='game-mode-link game-mode-link--active' href={current.href ?? '#'} onClick={this.onClickCurrent}>
               <CustomRulesetIcon icon={current.icon} name={current.name} />
+              {current.slug === defaultEntry?.slug &&
+                <span
+                  className='game-mode-link__icon'
+                  title={trans('users.show.edit.default_playmode.is_default_tooltip')}
+                >
+                  <span className='fas fa-star' />
+                </span>
+              }
             </a>
           </li>
         }

@@ -703,6 +703,8 @@ class UsersController extends Controller
             ],
         ));
 
+        $userArray['tomyum_default_variant'] = \App\Libraries\TomYumModeScores::defaultVariant($user);
+
         return $customRuleset === null ? $userArray : static::withCustomRuleset($userArray, $user, $customRuleset);
     }
 
@@ -711,9 +713,9 @@ class UsersController extends Controller
      * profile page): that ruleset's statistics (by ranked score: no pp), rank graph and list counts, on the board
      * the variant query asks for (vanilla, relax, autopilot), and which ruleset it is (custom_ruleset).
      */
-    private static function withCustomRuleset(array $userArray, User $user, \App\Models\TomYumCustomRuleset $customRuleset): array
+    private static function withCustomRuleset(array $userArray, User $user, \App\Models\TomYumCustomRuleset $customRuleset, ?string $variantOverride = null): array
     {
-        $customVariant = \App\Libraries\TomYumCustomRulesets::variant(get_string(request('variant')));
+        $customVariant = \App\Libraries\TomYumCustomRulesets::variant($variantOverride ?? get_string(request('variant')));
         $userArray['statistics'] = \App\Libraries\TomYumCustomRulesetScores::profileStatistics($user, $customRuleset, $userArray['statistics'] ?? [], $customVariant);
         // Its rank graph: the daily ranks tomyum:custom-ruleset-ranks keeps (rank only: no pp).
         $history = \App\Libraries\TomYumCustomRulesetScores::rankHistory($user, $customRuleset, $customVariant);
@@ -785,10 +787,16 @@ class UsersController extends Controller
     {
         $user = FindForProfilePage::find($id, get_string(request('key')));
 
-        // TomYum: a player whose default is Relax/Autopilot opens on it (on the website; the API
+        // TomYum: a player whose default is Relax/Autopilot or a custom ruleset opens on it (on the website; the API
         // keeps answering with the ruleset).
+        $defaultCustomVariantOverride = null;
         if ($mode === null && !is_api_request()) {
-            $mode = \App\Libraries\TomYumModeScores::defaultVariant($user);
+            if (($defaultCustom = \App\Libraries\TomYumModeScores::defaultCustomRuleset($user)) !== null) {
+                $mode = $defaultCustom[0]->slug;
+                $defaultCustomVariantOverride = $defaultCustom[1];
+            } else {
+                $mode = \App\Libraries\TomYumModeScores::defaultVariant($user);
+            }
         }
 
         // TomYum: a custom lazer ruleset (its slug as the mode, from TumThai and the profile's "…" menu): the profile,
@@ -797,6 +805,7 @@ class UsersController extends Controller
         if ($customRuleset !== null) {
             $mode = 'osu';
         }
+        $effectiveCustomVariant = get_string(request('variant')) ?? $defaultCustomVariantOverride;
 
         // TomYum: lazer's Relax/Autopilot modes (LazerAuthlibInjection asks for them like rulesets):
         // the normal profile, with TomYum's stats for that mode (the website has none).
@@ -840,8 +849,9 @@ class UsersController extends Controller
         }
 
         if ($customRuleset !== null) {
-            $userArray = static::withCustomRuleset($userArray, $user, $customRuleset);
+            $userArray = static::withCustomRuleset($userArray, $user, $customRuleset, $effectiveCustomVariant);
         }
+        $userArray['tomyum_default_variant'] = \App\Libraries\TomYumModeScores::defaultVariant($user);
 
         if (is_api_request()) {
             return $userArray;
@@ -870,7 +880,7 @@ class UsersController extends Controller
                 'tomyum_variant' => $tomyumMode !== null ? $shownMode : null,
                 // TomYum: the custom ruleset this profile is for ({slug, name, icon}), and every enabled one (the "…" menu).
                 'tomyum_custom_ruleset' => $customRuleset === null ? null : \App\Libraries\TomYumCustomRulesets::toApi($customRuleset),
-                'tomyum_custom_variant' => $customRuleset === null ? null : \App\Libraries\TomYumCustomRulesets::variant(get_string(request('variant'))),
+                'tomyum_custom_variant' => $customRuleset === null ? null : \App\Libraries\TomYumCustomRulesets::variant($effectiveCustomVariant),
                 'tomyum_custom_rulesets' => array_values(array_map(
                     fn ($r) => array_intersect_key(\App\Libraries\TomYumCustomRulesets::toApi($r), array_flip(['id', 'slug', 'name', 'icon', 'mods', 'ranking', 'variants'])),
                     \App\Libraries\TomYumCustomRulesets::enabled(),

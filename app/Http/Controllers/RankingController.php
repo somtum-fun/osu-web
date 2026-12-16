@@ -269,6 +269,14 @@ class RankingController extends Controller
         $params = compact('mode', 'sort', 'type');
 
         if ($mode === null) {
+            if (!is_api_request() && ($defaultCustom = \App\Libraries\TomYumModeScores::defaultCustomRuleset(\Auth::user())) !== null) {
+                return ujs_redirect(route('rankings.custom-rulesets', array_filter([
+                    'slug' => $defaultCustom[0]->slug,
+                    'type' => $type === 'score' ? 'score' : null,
+                    'variant' => $defaultCustom[1] === 'vanilla' ? null : $defaultCustom[1],
+                ])));
+            }
+
             return ujs_redirect(route('rankings', [
                 ...$rawParams,
                 ...$params,

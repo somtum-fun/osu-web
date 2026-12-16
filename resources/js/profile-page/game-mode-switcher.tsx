@@ -33,10 +33,14 @@ export default class GameModeSwitcher extends React.Component<Props> {
     }
 
     const variants = this.renderVariants();
+    const defaultVariant = this.props.controller.state.user.tomyum_default_variant ?? null;
+    const defaultCustomSlug = defaultVariant == null
+      ? null
+      : (this.props.controller.customRulesets.find((r) => r.slug === defaultVariant.split(':')[0])?.slug ?? null);
 
     return (
       <>
-        {this.renderSetDefault()}
+        {this.renderSetDefault(defaultCustomSlug)}
         {/* TomYum: the Relax/Autopilot pills sit with the mode icons, on their left: one pinned group (the
             icons are pinned to the right on their own otherwise, and would overlap anything next to them).
             On phones a group with pills takes its own line under the "info" menu (game-mode--variants). */}
@@ -45,7 +49,7 @@ export default class GameModeSwitcher extends React.Component<Props> {
           <PlaymodeTabs
             // TomYum: on a custom ruleset's profile none of osu!'s modes is the one shown.
             currentMode={this.props.controller.customRuleset == null ? this.props.controller.currentMode : ('' as Ruleset)}
-            defaultMode={this.props.controller.state.user.playmode}
+            defaultMode={defaultCustomSlug == null ? this.props.controller.state.user.playmode : undefined}
             entries={rulesets.map((mode) => ({
               disabled: false,
               href: route('users.show', { mode, user: this.props.controller.state.user.id }),
@@ -56,6 +60,7 @@ export default class GameModeSwitcher extends React.Component<Props> {
             append={
               <CustomRulesetTabs
                 current={this.props.controller.customRuleset?.slug ?? null}
+                defaultSlug={defaultCustomSlug}
                 entries={this.props.controller.customRulesets.map((ruleset) => ({
                   ...ruleset,
                   href: route('users.show', { mode: ruleset.slug, user: this.props.controller.state.user.id }),
@@ -194,14 +199,51 @@ export default class GameModeSwitcher extends React.Component<Props> {
       .fail(onErrorWithCallback(() => this.toggleFavourite(mode)));
   };
 
-  private renderSetDefault() {
+  private renderSetDefault(defaultCustomSlug: string | null) {
     const { controller } = this.props;
-    // TomYum: Relax/Autopilot can be the default too.
-    const isDefault = controller.state.user.playmode === controller.currentMode
-      && (controller.state.user.tomyum_default_variant ?? null) === controller.variant;
+    const defaultVariant = controller.state.user.tomyum_default_variant ?? null;
 
-    // TomYum: a custom ruleset can't be the default mode (osu! is what the website and stable know).
-    if (!controller.withEdit || isDefault || controller.customRuleset != null) {
+    if (!controller.withEdit) {
+      return null;
+    }
+
+    if (controller.customRuleset != null) {
+      const expected = controller.customVariant === 'vanilla'
+        ? controller.customRuleset.slug
+        : `${controller.customRuleset.slug}:${controller.customVariant}`;
+      if (defaultVariant === expected) {
+        return null;
+      }
+
+      const customVariantTitle = controller.customVariant === 'vanilla'
+        ? ''
+        : ` ${controller.customVariant === 'autopilot' ? 'Autopilot' : 'Relax'}`;
+
+      return (
+        <div className='profile-page-button'>
+          <button
+            className='profile-page-button__button'
+            disabled={this.settingDefault}
+            onClick={this.setDefault}
+            type='button'
+          >
+            <StringWithComponent
+              mappings={{
+                mode: <strong>{controller.customRuleset.name}{customVariantTitle}</strong>,
+              }}
+              pattern={trans('users.show.edit.default_playmode.set')}
+            />
+          </button>
+        </div>
+      );
+    }
+
+    // TomYum: Relax/Autopilot can be the default too.
+    const isDefault = defaultCustomSlug == null
+      && controller.state.user.playmode === controller.currentMode
+      && defaultVariant === controller.variant;
+
+    if (isDefault) {
       return null;
     }
 
