@@ -27,11 +27,8 @@ class TomYumRendersController extends Controller
     {
         $id = get_int($scoreId) ?? abort(404);
         $tomyumId = TomYumModeScores::tomyumId($id);
-        if ($tomyumId === null) {
-            Score::whereKey($id)->visibleUsers()->where('preserve', true)->firstOrFail();
-            \App\Libraries\TomYumHeldScores::ensureVisible($id, \Auth::user());
-        }
-        if (static::hasDroidMod($id, $tomyumId)) {
+        $modeScore = static::ensureScoreVisible($id, $tomyumId);
+        if (static::hasDroidMod($id, $tomyumId, $modeScore)) {
             return response()->json([
                 'render' => null,
                 'error' => "o!rdr doesn't support osu!droid mod replays.",
@@ -47,17 +44,55 @@ class TomYumRendersController extends Controller
         return $response->json();
     }
 
-    private static function hasDroidMod(int $id, ?int $tomyumId): bool
+    /** Verifies the score exists and is visible to the current viewer (not restricted/held). Returns mode score JSON when mode score. */
+    private static function ensureScoreVisible(int $id, ?int $tomyumId): ?array
+    {
+        $viewer = \Auth::user();
+        $isStaff = \App\Libraries\TomYumHeldScores::canSee($viewer);
+        if ($tomyumId === null) {
+            if ($isStaff) {
+                Score::whereKey($id)->where('preserve', true)->firstOrFail();
+            } else {
+                Score::whereKey($id)->visibleUsers()->where('preserve', true)->firstOrFail();
+                \App\Libraries\TomYumHeldScores::ensureVisible($id, $viewer);
+            }
+
+            return null;
+        }
+
+        $response = (new TomYumAdmin($viewer))->get("/mode-scores/{$tomyumId}");
+        abort_unless($response->successful(), 404);
+        $score = $response->json('score');
+        abort_unless(is_array($score), 404);
+
+        $ownerId = (int) ($score['userId'] ?? 0);
+        if (!$isStaff) {
+            if (!empty($score['heldAt']) || !empty($score['heldReason']) || !empty($score['offBoard'])) {
+                abort(404);
+            }
+            if ($ownerId <= 0 || ($viewer?->getKey() !== $ownerId
+                && !\App\Models\User::whereKey($ownerId)->where('user_warnings', 0)->where('user_type', '<>', 1)->exists())) {
+                abort(404);
+            }
+        }
+
+        return $score;
+    }
+
+    private static function hasDroidMod(int $id, ?int $tomyumId, ?array $modeScore = null): bool
     {
         if ($tomyumId === null) {
             return static::scoreHasDroid(Score::find($id));
         }
 
-        $response = (new TomYumAdmin(\Auth::user()))->get("/mode-scores/{$tomyumId}");
-        if (!$response->successful()) {
-            return false;
+        $score = $modeScore;
+        if ($score === null) {
+            $response = (new TomYumAdmin(\Auth::user()))->get("/mode-scores/{$tomyumId}");
+            if (!$response->successful()) {
+                return false;
+            }
+            $score = $response->json('score') ?? [];
         }
-        $score = $response->json('score') ?? [];
         if (isset($score['osuWebScoreId']) && static::scoreHasDroid(Score::find((int) $score['osuWebScoreId']))) {
             return true;
         }
@@ -91,6 +126,7 @@ class TomYumRendersController extends Controller
     {
         $id = get_int($scoreId) ?? abort(404);
         $tomyumId = TomYumModeScores::tomyumId($id);
+        static::ensureScoreVisible($id, $tomyumId);
         $response = (new TomYumAdmin(\Auth::user()))->get('/renders/watch', array_filter([
             'scoreKey' => $tomyumId === null ? "web:{$id}" : "mode:{$tomyumId}",
             // The viewer's own skin's render first, and whether it is theirs (their Render button goes then).
@@ -106,7 +142,16 @@ class TomYumRendersController extends Controller
     {
         $response = (new TomYumAdmin(\Auth::user()))->get('/renders/'.(get_int($renderId) ?? abort(404)));
         abort_unless($response->successful(), 404);
+        $render = $response->json();
+        $scoreKey = is_array($render) ? (string) ($render['scoreKey'] ?? '') : '';
+        if (str_starts_with($scoreKey, 'web:')) {
+            $webId = get_int(substr($scoreKey, 4)) ?? abort(404);
+            static::ensureScoreVisible($webId, null);
+        } elseif (str_starts_with($scoreKey, 'mode:')) {
+            $modeId = get_int(substr($scoreKey, 5)) ?? abort(404);
+            static::ensureScoreVisible(TomYumModeScores::ID_OFFSET + $modeId, $modeId);
+        }
 
-        return $response->json();
+        return $render;
     }
 }

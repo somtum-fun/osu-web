@@ -333,7 +333,7 @@ class TomYumRegistrationGuard
         $domains = [];
         try {
             foreach (static::emailListUrls() as $url) {
-                $body = Http::timeout($timeout)->get($url)->throw()->body();
+                $body = TomYumPublicUrl::get($url, $timeout, allowHttp: true)->throw()->body();
                 foreach (preg_split('/\r\n|\r|\n/', $body) as $line) {
                     $line = trim(preg_replace('/[#;].*$/', '', $line));
                     if ($line !== '' && ($domain = static::normalizeDomain($line)) !== null) {

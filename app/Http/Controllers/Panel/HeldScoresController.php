@@ -184,7 +184,7 @@ class HeldScoresController extends Controller
     {
         // Back to the list as it was (tab, filters, page), this site only.
         $back = Request::input('back');
-        $url = is_string($back) && str_starts_with($back, '/') && !str_starts_with($back, '//') ? $back : route('panel.gmt.held.index');
+        $url = is_string($back) && str_starts_with($back, '/') && !str_starts_with($back, '//') && !str_starts_with($back, '/\\') ? $back : route('panel.gmt.held.index');
 
         return redirect($url)->with('panel_status', ['type' => $type, 'message' => $message, 'link' => null]);
     }

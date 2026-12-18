@@ -53,24 +53,7 @@ class TomYumBeatmapMirrors
      */
     public static function problemWith(string $url): ?string
     {
-        $parts = parse_url($url);
-        if ($parts === false || ($parts['scheme'] ?? '') !== 'https' || !isset($parts['host'])) {
-            return 'Use an https:// address.';
-        }
-        if (isset($parts['user']) || isset($parts['pass'])) {
-            return 'No user name or password in the address.';
-        }
-        $host = strtolower(rtrim(trim($parts['host'], '[]'), '.'));
-        if ($host === 'localhost' || str_ends_with($host, '.localhost') || str_ends_with($host, '.internal')
-            || str_ends_with($host, '.local') || !str_contains($host, '.') && filter_var($host, FILTER_VALIDATE_IP) === false) {
-            return 'That address is inside this server\'s network.';
-        }
-        if (filter_var($host, FILTER_VALIDATE_IP) !== false
-            && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
-            return 'That address is a private or reserved one.';
-        }
-
-        return null;
+        return TomYumPublicUrl::problemWith($url, allowHttp: false, resolveDns: true);
     }
 
     /** How each mirror is doing, by its address (as TomYum writes it: with a trailing slash). */

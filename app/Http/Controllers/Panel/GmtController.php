@@ -702,7 +702,7 @@ class GmtController extends Controller
         $page = Request::input('from') === 'admin' && static::canUseAdmin(Auth::user()) ? 'panel.admin.users.show' : 'panel.gmt.users.show';
         // TomYum: or back to the page the form was on (circleguard's evidence), this site only.
         $back = Request::input('back');
-        $url = is_string($back) && str_starts_with($back, '/') && !str_starts_with($back, '//') ? $back : route($page, ['user' => $target->getKey()]);
+        $url = is_string($back) && str_starts_with($back, '/') && !str_starts_with($back, '//') && !str_starts_with($back, '/\\') ? $back : route($page, ['user' => $target->getKey()]);
 
         return redirect($url)
             ->with('panel_status', ['type' => $type, 'message' => $message, 'link' => null]);

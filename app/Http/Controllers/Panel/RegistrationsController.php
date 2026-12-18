@@ -86,9 +86,9 @@ class RegistrationsController extends Controller
         }
 
         $emailListUrls = static::entries(Request::input('email_list_urls'));
-        $badUrls = array_values(array_filter($emailListUrls, fn ($url) => filter_var($url, FILTER_VALIDATE_URL) === false || !preg_match('#^https?://#i', $url)));
+        $badUrls = array_values(array_filter($emailListUrls, fn ($url) => \App\Libraries\TomYumPublicUrl::problemWith($url, allowHttp: true) !== null));
         if (count($badUrls) > 0) {
-            return $this->back('error', 'Not an http(s) URL: '.implode(', ', $badUrls).'.');
+            return $this->back('error', 'Not an allowed public http(s) URL: '.implode(', ', $badUrls).'.');
         }
         $domainLists = [];
         foreach (['blocked_email_domains', 'allowed_email_domains'] as $field) {
