@@ -62,6 +62,8 @@ class ScoreTokensController extends BaseController
             throw new InvariantException('failed creating score token');
         }
 
+        \App\Libraries\TomYumScoreProvenance::rememberTokenContext($scoreToken, $request);
+
         return json_item($scoreToken, new ScoreTokenTransformer());
     }
 }

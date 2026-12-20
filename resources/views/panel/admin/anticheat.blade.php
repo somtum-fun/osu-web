@@ -11,6 +11,19 @@
         ['title' => 'Anti-cheat'],
     ]])
     <div class="osu-page osu-page--admin tomyum-panel">
+        <div class="tomyum-panel__card" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap">
+            <div>
+                <h2 style="margin-bottom: 4px"><i class="fas fa-film"></i>Replay &amp; Score Provenance Inspector</h2>
+                <p class="tomyum-panel__hint" style="margin: 0">
+                    Look up any lazer or stable replay by Score ID / URL, player, or machine hash: which machine &amp; client set it, OpenTabletDriver filters, active findings, and ±30m anti-cheat timeline.
+                </p>
+            </div>
+            <div class="tomyum-panel__row" style="gap: 8px; margin: 0">
+                <a class="btn-osu-big btn-osu-big--rounded-thin" href="{{ route('panel.admin.anticheat.replays') }}"><i class="fas fa-search"></i>Open Replay Inspector</a>
+                <a class="btn-osu-big btn-osu-big--rounded-thin btn-osu-big--panel-secondary" href="{{ route('panel.admin.anticheat.replays', ['flagged' => 1]) }}"><i class="fas fa-flag"></i>Flagged plays</a>
+            </div>
+        </div>
+
         <p class="tomyum-panel__section-title">Kill switch</p>
         {{-- TomYum: operator kill switch for the client-side AC (AdminController@anticheatKillSwitch). --}}
         <div class="tomyum-panel__card" id="anticheat-killswitch">
@@ -106,6 +119,7 @@
                 </table>
                 <div class="tomyum-panel__row" style="margin-top: 10px">
                     <button class="btn-osu-big btn-osu-big--rounded-thin" type="submit"><i class="fas fa-save"></i>Save</button>
+                    <a class="btn-osu-big btn-osu-big--rounded-thin btn-osu-big--panel-secondary" href="{{ route('panel.admin.anticheat.replays') }}"><i class="fas fa-film"></i>Replay provenance</a>
                     <a class="btn-osu-big btn-osu-big--rounded-thin btn-osu-big--panel-secondary" href="{{ route('panel.admin.log', ['kind' => 'score.pkms_']) }}"><i class="fas fa-flag"></i>Flagged scores</a>
                     <a class="btn-osu-big btn-osu-big--rounded-thin btn-osu-big--panel-secondary" href="{{ route('panel.admin.anticheat.findings') }}"><i class="fas fa-search"></i>A player's findings</a>
                     <a class="btn-osu-big btn-osu-big--rounded-thin btn-osu-big--panel-secondary" href="{{ route('panel.gmt.circleguard.index') }}"><i class="fas fa-shield-alt"></i>A player's circleguard checks</a>

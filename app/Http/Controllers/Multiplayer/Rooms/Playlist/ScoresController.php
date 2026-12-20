@@ -212,6 +212,8 @@ class ScoresController extends BaseController
             'build_id' => \App\Libraries\TomYumLazerBuilds::buildIdForPlay($request, ClientCheck::parseToken($request)['buildId'], $user->getKey(), 'playlist'),
         ]);
 
+        \App\Libraries\TomYumScoreProvenance::rememberTokenContext($scoreToken, $request);
+
         return json_item($scoreToken, new ScoreTokenTransformer());
     }
 
@@ -224,9 +226,10 @@ class ScoresController extends BaseController
         // TomYum: no submission while an app that can tap the screen for the player is on (TumThai on Android).
         \App\Libraries\TomYumLazerClient::refuseGestureApps($request, \Auth::user(), 'playlist submit');
         $clientTokenData = ClientCheck::parseToken($request);
+        $usedToken = null;
         // TomYum: an impossible play is refused as before; what was sent is kept for staff (after the transaction).
         try {
-        $scoreLink = \DB::transaction(function () use ($roomId, $playlistItemId, $tokenId) {
+        $scoreLink = \DB::transaction(function () use ($roomId, $playlistItemId, $tokenId, &$usedToken) {
             $room = Room::findOrFail($roomId);
 
             $scoreToken = ScoreToken
@@ -236,6 +239,7 @@ class ScoresController extends BaseController
                 ])->whereHas('playlistItem')
                 ->lockForUpdate()
                 ->findOrFail($tokenId);
+            $usedToken = $scoreToken;
 
             if ($scoreToken->score_id !== null) {
                 return ScoreLink::findOrFail($scoreToken->score_id);
@@ -261,6 +265,7 @@ class ScoresController extends BaseController
             }
 
             $score->queueForProcessing();
+            \App\Libraries\TomYumScoreProvenance::recordLazer($score, $usedToken, $request);
         }
 
         return json_item(

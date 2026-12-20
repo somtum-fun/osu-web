@@ -27,13 +27,15 @@ class ScoresController extends BaseController
         $clientTokenData = ClientCheck::parseToken($request);
         // TomYum: an impossible play is refused as before; what was sent is kept for staff (after the transaction, which
         // the refusal rolls back).
+        $usedToken = null;
         try {
-        $score = DB::transaction(function () use ($beatmapId, $request, $tokenId) {
+        $score = DB::transaction(function () use ($beatmapId, $request, $tokenId, &$usedToken) {
             $user = auth()->user();
             $scoreToken = ScoreToken::where([
                 'beatmap_id' => $beatmapId,
                 'user_id' => $user->getKey(),
             ])->lockForUpdate()->findOrFail($tokenId);
+            $usedToken = $scoreToken;
 
             // TomYum: an osu!dan map's play must have finished with the Classic mod too (and a token from
             // before its map joined a course has to meet the same rule).
@@ -81,6 +83,7 @@ class ScoresController extends BaseController
             }
 
             $score->queueForProcessing();
+            \App\Libraries\TomYumScoreProvenance::recordLazer($score, $usedToken, $request);
 
             // TomYum: a custom ruleset's ranked pass counts in its rankings straight away (ppy's processor
             // leaves custom rulesets alone, so nothing else refreshes them).

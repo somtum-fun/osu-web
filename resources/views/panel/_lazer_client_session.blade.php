@@ -66,10 +66,29 @@
             <div class="tomyum-panel__fact">
                 <span class="tomyum-panel__kicker">Findings</span>
                 <span class="tomyum-panel__fact-value">
-                    @if (($lazerClient['findings'] ?? 0) === 0)
+                    @php
+                        $rawLazerFindings = (int) ($lazerClient['findings'] ?? 0);
+                        $hasMobileEnvBit = ($rawLazerFindings & 0x08000000) !== 0;
+                        $nonMobileEnvFindings = $rawLazerFindings & ~0x08000000;
+                        $otherFindingsLabel = (string) ($lazerClient['findingsLabel'] ?? $rawLazerFindings);
+                        if ($hasMobileEnvBit && $nonMobileEnvFindings !== 0) {
+                            $parts = array_values(array_filter(
+                                array_map('trim', explode(',', $otherFindingsLabel)),
+                                fn (string $p) => $p !== '' && strcasecmp($p, 'mobile env') !== 0
+                            ));
+                            $otherFindingsLabel = $parts !== [] ? implode(', ', $parts) : sprintf('0x%X', $nonMobileEnvFindings);
+                        }
+                    @endphp
+                    @if ($rawLazerFindings === 0)
                         <span class="tomyum-panel__badge tomyum-panel__badge--success">clean</span>
+                    @elseif ($nonMobileEnvFindings === 0)
+                        <span class="tomyum-panel__badge tomyum-panel__badge--success">clean</span>
+                        <span class="tomyum-panel__badge" title="Log-only mobile environment indicator; session stays verified">mobile env</span>
                     @else
-                        <span class="tomyum-panel__badge tomyum-panel__badge--error">{{ $lazerClient['findingsLabel'] ?? $lazerClient['findings'] }}</span>
+                        <span class="tomyum-panel__badge tomyum-panel__badge--error">{{ $otherFindingsLabel }}</span>
+                        @if ($hasMobileEnvBit)
+                            <span class="tomyum-panel__badge" title="Log-only mobile environment indicator">mobile env</span>
+                        @endif
                     @endif
                 </span>
             </div>
@@ -107,6 +126,12 @@
                 <div class="tomyum-panel__fact tomyum-panel__fact--full">
                     <span class="tomyum-panel__kicker">pkms details</span>
                     <span class="tomyum-panel__fact-value"><code>{{ $lazerClient['pkmsDetails'] }}</code></span>
+                </div>
+            @endif
+            @if (present($lazerClient['sys'] ?? null))
+                <div class="tomyum-panel__fact tomyum-panel__fact--full">
+                    <span class="tomyum-panel__kicker">Kernel / Mobile Telemetry</span>
+                    <span class="tomyum-panel__fact-value"><code>{{ $lazerClient['sys'] }}</code></span>
                 </div>
             @endif
             <div class="tomyum-panel__fact{{ present($lazerDetails) ? ' tomyum-panel__fact--full' : '' }}">

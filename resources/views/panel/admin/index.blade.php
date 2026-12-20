@@ -56,7 +56,8 @@
             @foreach ([
                 ['panel.admin.daily-challenge.index', 'fa-calendar-day', 'lazer', 'Daily challenge', 'Pick and order the maps'],
                 ['panel.admin.matchmaking.index', 'fa-trophy', 'lazer', 'Ranked Play', 'Pools and their maps'],
-                ['panel.admin.anticheat', 'fa-shield-alt', 'stable', 'Anti-cheat', 'pkms, OpenTabletDriver and the ban wave'], // TomYum
+                ['panel.admin.anticheat', 'fa-shield-alt', 'stable & lazer', 'Anti-cheat', 'pkms, LazerGuard, OpenTabletDriver and the ban wave'], // TomYum
+                ['panel.admin.anticheat.replays', 'fa-film', 'stable & lazer', 'Replay provenance', 'Machine, tablet filters & AC timeline for any score'], // TomYum
                 ['panel.admin.mods.index', 'fa-sliders-h', 'lazer', 'Ranked mods', 'Which mods give pp and medals'],
                 ['panel.admin.rulesets.index', 'fa-puzzle-piece', 'lazer', 'Custom rulesets', 'rulesets.info rulesets: turn on and pin'], // TomYum
                 ['panel.admin.badges.index', 'fa-certificate', 'profiles', 'Badges', 'Give and take profile badges'],

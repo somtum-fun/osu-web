@@ -11,6 +11,7 @@ use App\Libraries\TomYumPkmsReports;
 use App\Libraries\TomYumPkmsScanSets;
 use App\Libraries\TomYumPkmsTrustedSigners;
 use App\Libraries\TomYumPkmsVersions;
+use App\Libraries\TomYumScoreProvenance;
 use App\Models\User;
 use Auth;
 use Request;
@@ -125,6 +126,32 @@ class AnticheatToolsController extends Controller
                 $reports === null => "The game server didn't answer.",
                 default => null,
             },
+        ]);
+    }
+
+    /** Per-replay / per-score machine, client, tablet filter, and anti-cheat provenance inspector. */
+    public function replays()
+    {
+        $filters = [
+            'score' => Request::input('score') ?? Request::input('score_id'),
+            'source' => (string) Request::input('source', 'all'),
+            'player' => Request::input('player'),
+            'machine' => Request::input('machine'),
+            'family' => (string) Request::input('family', 'all'),
+            'flagged' => Request::boolean('flagged'),
+            'inspect' => Request::input('inspect'),
+            'inspect_score_id' => Request::input('score_id'),
+            'inspect_source' => Request::input('source'),
+        ];
+
+        $result = TomYumScoreProvenance::searchForAdmin(Auth::user(), $filters, 60);
+
+        return ext_view('panel.admin.anticheat_replays', [
+            'filters' => $filters,
+            'rows' => $result['rows'],
+            'inspected' => $result['inspected'],
+            'resolvedPlayer' => $result['resolved_player'],
+            'problem' => $result['problem'],
         ]);
     }
 

@@ -38,6 +38,9 @@
                 <div class="tomyum-panel__card-head">
                     <h2><i class="fas fa-id-card"></i>{{ $target->username }} <span class="tomyum-panel__muted">#{{ $userId }}</span></h2>
                     <div class="tomyum-panel__row" style="gap: 8px">
+                        <a class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" href="{{ route('panel.admin.anticheat.replays', ['player' => $userId]) }}">
+                            <i class="fas fa-film"></i>Replays &amp; AC
+                        </a>
                         <a class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" href="{{ route('users.show', ['user' => $userId]) }}">
                             <i class="fas fa-external-link-alt"></i>Profile
                         </a>
