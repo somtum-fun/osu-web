@@ -83,7 +83,8 @@
             ]),
             $groupItem('system', 'System', [
                 $linkItem('Beatmap mirrors', 'panel.admin.beatmap-mirrors.index', ['panel.admin.beatmap-mirrors.']), // TomYum
-                $linkItem('Anti-cheat', 'panel.admin.anticheat', ['panel.admin.anticheat', 'panel.admin.anticheat.', 'panel.admin.anticheat-killswitch']), // TomYum
+                $linkItem('Anti-cheat', 'panel.admin.anticheat', ['panel.admin.anticheat', 'panel.admin.anticheat.findings', 'panel.admin.anticheat.scan-set', 'panel.admin.anticheat-killswitch']), // TomYum
+                $linkItem('Replay provenance', 'panel.admin.anticheat.replays', ['panel.admin.anticheat.replays']), // TomYum
                 $linkItem('Servers', 'panel.admin.servers', ['panel.admin.servers']), // TomYum
                 $linkItem('Client errors', 'panel.admin.client-errors', ['panel.admin.client-errors']), // TomYum
                 $linkItem('TumThai builds', 'panel.admin.tumthai-builds', ['panel.admin.tumthai-builds']), // TomYum
