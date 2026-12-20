@@ -48,6 +48,8 @@ interface UserExtendedAdditionalAttributes {
   tomyum_connections?: { kind: 'discord' | 'lastfm' | 'osu_bancho'; name: string; url: string }[];
   // TomYum: their highest osu!dan course per key count (profile pages only).
   tomyum_dan?: { course_id: number; keys: number; name: string }[];
+  // TomYum: direct Admin / GMT panel links for staff viewing a profile.
+  tomyum_staff_urls?: { admin?: string; gmt?: string };
   playmode: Ruleset;
   playstyle: string[];
   post_count: number;

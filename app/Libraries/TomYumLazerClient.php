@@ -44,10 +44,19 @@ class TomYumLazerClient
     /** A machine already checked isn't asked about again for this long (seconds). */
     private const CACHE_SECONDS = 600;
 
+    /** How long a verified client anti-cheat session stays cached between score tokens (seconds, < 95s lapse window). */
+    private const GUARD_CACHE_SECONDS = 30;
+
     /** Whether lazer scores need TumThai's hashes. */
     public static function required(): bool
     {
         return $GLOBALS['cfg']['osu']['scores']['tomyum_require_client'] ?? false;
+    }
+
+    /** Whether lazer scores need a live verified TumThai.Extension.dll session (ILazerGuardLookup). */
+    public static function guardRequired(): bool
+    {
+        return (bool) ($GLOBALS['cfg']['osu']['scores']['tomyum_require_guard'] ?? false);
     }
 
     /**
@@ -117,8 +126,8 @@ class TomYumLazerClient
     }
 
     /**
-     * For a play: aborts when lazer scores need TumThai and this request didn't come from it, or when its
-     * machine is refused.
+     * For a play: aborts when lazer scores need TumThai and this request didn't come from it (unless the player is
+     * unlocked for an approved Partner Client on official modes 0..3), or when its machine is refused.
      */
     public static function assertMayPlay(Request $request, User $user): void
     {
@@ -126,8 +135,31 @@ class TomYumLazerClient
 
         $hashes = static::hashesFrom($request);
         if ($hashes === null) {
+            $unlockRow = TomYumClientUnlock::forUser($user);
+            if ($unlockRow !== null && $unlockRow->status === TomYumClientUnlock::STATUS_LIVEPLAY) {
+                static::refuse('Liveplay verification is required on your account before custom-client scores can be submitted. Please open a support ticket on Discord.');
+            }
+
+            if (TomYumClientUnlock::isUnlocked($user)) {
+                $rulesetId = $request->input('ruleset_id');
+                if (TomYumCustomRulesets::isCustomId($rulesetId)) {
+                    static::refuse('Custom ruleset scores can only be submitted from TumThai. Approved Partner Clients support official modes (osu!, taiko, catch, mania).');
+                }
+
+                $versionHash = $request->input('version_hash');
+                if (TomYumClientUnlock::matchPartnerClient(is_string($versionHash) ? $versionHash : null) !== null) {
+                    return;
+                }
+
+                if (static::required()) {
+                    static::refuse('Your account is unlocked for custom clients, but this client build isn\'t an approved Partner Client release yet.');
+                }
+
+                return;
+            }
+
             if (static::required()) {
-                static::refuse('Scores here can only be submitted from TumThai. Get it from '.url('/home/download').'.');
+                static::refuse('Scores here can only be submitted from TumThai (or an approved Partner Client after unlocking Custom Client Access at '.url('/home/account/client-unlock').').');
             }
 
             return;
@@ -137,6 +169,73 @@ class TomYumLazerClient
         if ($notice !== null) {
             static::refuse($notice);
         }
+
+        if (static::guardRequired()) {
+            $versionHash = $request->input('version_hash');
+            $filesHash = $request->input('files_hash');
+            $fileStatus = TomYumLazerFiles::status(
+                is_string($versionHash) ? $versionHash : null,
+                is_string($filesHash) ? $filesHash : null,
+            );
+
+            // Packed iOS builds ship without TumThai.Extension.dll; desktop and Android releases all report to LazerGuard.
+            if ($fileStatus !== 'ios') {
+                $guardNotice = static::guardRefusal($user, $hashes);
+                if ($guardNotice !== null) {
+                    static::refuse($guardNotice);
+                }
+            }
+        }
+    }
+
+    /**
+     * Checks whether $user has a live verified lazer client anti-cheat session for score-token creation.
+     * Never blocks when TomYum itself is unreachable (same fail-open rule as machine refusal); never caches
+     * an 'unknown'/'unverified' answer so a sign-in seconds earlier doesn't block the player's next attempt.
+     */
+    public static function guardRefusal(User $user, string $hashes): ?string
+    {
+        $key = 'tomyum_lazer_guard:'.$user->getKey().':'.md5($hashes);
+        if (\Cache::get($key) === 'verified') {
+            return null;
+        }
+
+        try {
+            $response = (new TomYumAdmin())->withTimeout(5)->post('/lazer/client-check', [
+                'user_id' => $user->getKey(),
+                'client_hashes' => $hashes,
+            ]);
+        } catch (\Throwable $e) {
+            log_error($e);
+
+            return null;
+        }
+
+        if (!$response->successful()) {
+            log_error(new \Exception("TomYum's lazer guard check answered {$response->status()} for user {$user->getKey()}"));
+
+            return null;
+        }
+
+        if ($response->json('allowed') !== true) {
+            return presence($response->json('notice')) ?? 'Please contact staff directly to create an account.';
+        }
+
+        $guard = (string) ($response->json('guard') ?? 'unknown');
+        if ($guard === 'verified') {
+            \Cache::put($key, 'verified', static::GUARD_CACHE_SECONDS);
+
+            return null;
+        }
+
+        \Log::warning('tomyum lazer guard refused score token', [
+            'user_id' => $user->getKey(),
+            'guard' => $guard,
+        ]);
+
+        return $guard === 'flagged'
+            ? (presence($response->json('notice')) ?? 'Your osu! client couldn\'t be verified by the anti-cheat. Restart it and try again; if it keeps happening, contact staff.')
+            : 'Your client\'s anti-cheat session isn\'t active. Wait a moment after signing in, or reinstall TumThai from '.url('/home/download').' to submit scores.';
     }
 
     /**

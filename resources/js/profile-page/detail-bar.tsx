@@ -37,7 +37,12 @@ export default class DetailBar extends React.Component<Props> {
           userId={this.props.user.id}
         />
 
-        {this.props.user.is_bot ? this.renderMessageButton() : this.renderNonBotButtons()}
+        {this.props.user.is_bot ? (
+          <>
+            {this.renderMessageButton()}
+            {showExtraMenu(this.props.user) && <ExtraMenu user={this.props.user} />}
+          </>
+        ) : this.renderNonBotButtons()}
       </div>
     );
   }

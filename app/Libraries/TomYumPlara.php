@@ -91,7 +91,7 @@ class TomYumPlara
      * and misses, at each accuracy ({stars, objects, results: [{accuracy, pp}], mods: {acronym: multiplier}, version,
      * reason, retry}); null when Pla-ra can't be reached.
      */
-    public static function ppCalc(TomYumCustomRuleset $ruleset, int $beatmapId, array $mods, array $accuracies, int $misses): ?array
+    public static function ppCalc(TomYumCustomRuleset $ruleset, int $beatmapId, array $mods, array $accuracies, int $misses, ?string $checksum = null): ?array
     {
         try {
             $response = static::request(60)->post(rtrim($GLOBALS['cfg']['tomyum']['plara_url'], '/').'/pp-calc', [
@@ -99,6 +99,7 @@ class TomYumPlara
                 'download_url' => $ruleset->download_url,
                 'sha256' => $ruleset->sha256,
                 'beatmap_id' => $beatmapId,
+                'checksum' => $checksum,
                 'mods' => $mods,
                 'accuracies' => $accuracies,
                 'misses' => $misses,
@@ -130,6 +131,8 @@ class TomYumPlara
                 'download_url' => $ruleset->download_url,
                 'sha256' => $ruleset->sha256,
                 'beatmap_id' => $score->beatmap_id,
+                // The .osu the play was on (the score token made sure it was this one): Pla-ra rates that file.
+                'checksum' => $score->beatmap?->checksum,
                 'mods' => json_decode(json_encode($data->mods)),
                 'statistics' => (object) array_filter($data->statistics->attributes ?? [], fn ($v) => $v > 0),
                 'maximum_statistics' => (object) array_filter($data->maximumStatistics->attributes ?? [], fn ($v) => $v > 0),

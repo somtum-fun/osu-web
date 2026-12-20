@@ -852,6 +852,19 @@ class UsersController extends Controller
             $userArray = static::withCustomRuleset($userArray, $user, $customRuleset, $effectiveCustomVariant);
         }
         $userArray['tomyum_default_variant'] = \App\Libraries\TomYumModeScores::defaultVariant($user);
+        $webViewer = \Auth::guard('web')->user();
+        if ($webViewer !== null) {
+            $staffUrls = [];
+            if (\App\Http\Controllers\Panel\Controller::canUseAdmin($webViewer)) {
+                $staffUrls['admin'] = route('panel.admin.users.show', ['user' => $user->getKey()]);
+            }
+            if (\App\Http\Controllers\Panel\Controller::canUseGmt($webViewer)) {
+                $staffUrls['gmt'] = route('panel.gmt.users.show', ['user' => $user->getKey()]);
+            }
+            if ($staffUrls !== []) {
+                $userArray['tomyum_staff_urls'] = $staffUrls;
+            }
+        }
 
         if (is_api_request()) {
             return $userArray;

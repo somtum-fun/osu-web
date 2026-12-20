@@ -150,16 +150,76 @@ class TomYumLazerFiles
             'custom_rulesets' => is_string($custom) ? substr($custom, 0, 2000) : null,
             'enforced' => static::required(),
         ];
+
+        // Any custom ruleset DLL loaded in TumThai's process runs inside the main AppDomain even during official
+        // osu!/taiko/catch/mania plays, so every loaded entry must match a staff-pinned SHA-256.
+        if (is_string($custom) && trim($custom) !== '') {
+            $unpinned = static::firstUnpinnedCustomRuleset($custom);
+            if ($unpinned !== null) {
+                \Log::warning('tomyum lazer unpinned custom ruleset', $context + ['unpinned_ruleset' => $unpinned]);
+
+                if (static::required()) {
+                    abort(response()->json([
+                        'error' => "An unverified custom ruleset ({$unpinned}) is loaded in your rulesets folder. Remove it or update in Settings > Custom rulesets to submit scores.",
+                    ], 403));
+                }
+            }
+        }
+
         if (in_array($status, ['ok', 'android', 'ios'], true)) {
             \Log::info('tomyum lazer files', $context);
 
             return;
         }
+
+        // Unlocked players (or server-whitelisted accounts) running an approved Partner Client release on official modes 0..3.
+        if (
+            TomYumLazerClient::hashesFrom($request) === null
+            && TomYumClientUnlock::isUnlocked($user)
+            && !TomYumCustomRulesets::isCustomId($request->input('ruleset_id'))
+        ) {
+            $partner = TomYumClientUnlock::matchPartnerClient(is_string($versionHash) ? $versionHash : null);
+            if ($partner !== null) {
+                \Log::info('tomyum lazer files', $context + ['status' => 'partner', 'partner_client' => $partner['slug']]);
+
+                return;
+            }
+        }
+
         \Log::warning('tomyum lazer files', $context);
 
         if (static::required()) {
             abort(response()->json(['error' => 'Your game files don\'t match a TumThai release. Reinstall TumThai from '.url('/home/download').' (or the launcher) to submit scores.'], 403));
         }
+    }
+
+    /**
+     * Returns the assembly name of the first entry in TumThai's `custom_rulesets` ("Assembly:sha256,...") whose SHA-256
+     * is not among staff-enabled custom rulesets, or null when every loaded custom ruleset is pinned.
+     */
+    public static function firstUnpinnedCustomRuleset(string $customRulesets): ?string
+    {
+        $pinned = [];
+        foreach (TomYumCustomRulesets::enabled() as $ruleset) {
+            if (is_string($ruleset->sha256) && $ruleset->sha256 !== '') {
+                $pinned[strtolower($ruleset->sha256)] = true;
+            }
+        }
+
+        foreach (explode(',', $customRulesets) as $entry) {
+            $trimmed = trim($entry);
+            if ($trimmed === '') {
+                continue;
+            }
+            $parts = explode(':', $trimmed, 2);
+            $name = substr(preg_replace('/[^A-Za-z0-9._-]/', '', $parts[0] ?? '') ?: 'unknown', 0, 80);
+            $sha = strtolower(trim($parts[1] ?? ''));
+            if ($sha === '' || !isset($pinned[$sha])) {
+                return $name;
+            }
+        }
+
+        return null;
     }
 
     /** At sign-in: what TumThai's files were when it started (X-TumThai-Files), logged only. */

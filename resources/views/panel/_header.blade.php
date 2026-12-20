@@ -87,6 +87,7 @@
                 $linkItem('Servers', 'panel.admin.servers', ['panel.admin.servers']), // TomYum
                 $linkItem('Client errors', 'panel.admin.client-errors', ['panel.admin.client-errors']), // TomYum
                 $linkItem('TumThai builds', 'panel.admin.tumthai-builds', ['panel.admin.tumthai-builds']), // TomYum
+                $linkItem('Client unlocks', 'panel.admin.client-unlocks.index', ['panel.admin.client-unlocks.']), // TomYum
             ]),
             $linkItem('Staff log', 'panel.admin.log', ['panel.admin.log']),
         ]],
