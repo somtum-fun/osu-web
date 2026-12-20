@@ -63,12 +63,8 @@
     background: hsl(var(--hsl-b4));
     border-radius: @border-radius-large;
     min-width: 0;
-    padding: 20px 25px;
+    padding: 16px;
     scroll-margin-top: 150px; // below the sticky navbar and section tabs
-
-    @media @mobile {
-      padding: 15px;
-    }
 
     > h2 {
       .tomyum-panel-card-title();
@@ -841,14 +837,264 @@
   }
 }
 
-// The panels' tabs (osu-web's page header, panel theme): all of them, wrapping onto a second row
-// when there are more than fit (the admin panel has 17), tighter than the site's own tabs.
-.header-v4--panel .header-nav-v4--list {
-  column-gap: 18px;
-  row-gap: 0;
+// Staff panel header (~48px title bar) and single-row navigation (~42px bar) with osu-web's
+// native header-v4, header-nav-v4, simple-menu, and header-nav-mobile styling.
+.header-v4--panel {
+  .header-v4__container--main {
+    @media @desktop {
+      min-height: @nav2-height + 60px;
+      padding-top: @nav2-height + 12px;
+    }
+  }
 
-  .header-nav-v4__link {
-    --header-nav-item-padding-y: 11px;
+  .header-v4__row--title {
+    @media @desktop {
+      height: 48px;
+
+      .header-v4__icon {
+        width: 34px;
+      }
+    }
+
+    // The panels' header row on a phone: no icon (the title beside it is hidden there anyway), tabs and search wrap.
+    @media @mobile {
+      flex-wrap: wrap;
+
+      .header-v4__icon {
+        display: none;
+      }
+    }
+  }
+
+  .header-v4__row--bar {
+    @media @desktop {
+      min-height: 42px;
+    }
+  }
+
+  .header-nav-v4--list {
+    @media @desktop {
+      column-gap: 22px;
+      flex-wrap: nowrap;
+      row-gap: 0;
+    }
+
+    .header-nav-v4__item {
+      align-items: center;
+      position: relative;
+    }
+
+    .header-nav-v4__link {
+      --header-nav-item-padding-y: 11px;
+      line-height: 20px;
+      white-space: nowrap;
+
+      &:focus-visible {
+        border-radius: 4px;
+        outline: 2px solid hsl(var(--hsl-h1));
+        outline-offset: -2px;
+      }
+    }
+  }
+}
+
+.tomyum-panel-nav {
+  display: flex;
+  max-width: 100%;
+
+  @media @mobile {
+    width: 100%;
+  }
+
+  &__toggle {
+    .reset-input();
+    .link-default();
+    .link-plain();
+    align-items: center;
+    cursor: pointer;
+    padding: var(--header-nav-item-padding-y) 0;
+    transition: color 80ms linear;
+
+    &.header-nav-v4__link--active,
+    &.js-click-menu--active {
+      .link-white();
+    }
+
+    &.js-click-menu--active {
+      &::before {
+        transform: scaleY(1);
+      }
+
+      .tomyum-panel-nav__chevron {
+        opacity: 1;
+        transform: rotate(180deg);
+      }
+    }
+
+    &:hover .tomyum-panel-nav__chevron,
+    &.header-nav-v4__link--active .tomyum-panel-nav__chevron {
+      opacity: 0.95;
+    }
+  }
+
+  &__chevron {
+    font-size: 9px;
+    line-height: 1;
+    margin-left: 1px;
+    opacity: 0.65;
+    transition: transform @hover-transition-duration, opacity @hover-transition-duration;
+  }
+
+  &__menu {
+    left: -16px;
+    margin-top: 4px;
+    min-width: 185px;
+    padding: 8px 5px;
+    position: absolute;
+    top: 100%;
+
+    &[data-visibility="hidden"] {
+      transition: opacity 120ms, visibility 0s linear 120ms;
+      visibility: hidden;
+    }
+
+    &[data-visibility="visible"] {
+      transition: opacity 120ms, visibility 0s;
+      visibility: visible;
+    }
+
+    .simple-menu__item {
+      &:focus-visible {
+        background-color: var(--item-hover-bg);
+        color: var(--item-hover-colour);
+        outline: none;
+
+        &::before {
+          background-color: var(--stripe-bg);
+          border-radius: 10px;
+          content: "";
+          height: calc(100% - 14px);
+          left: 10px;
+          position: absolute;
+          top: 7px;
+          width: 3px;
+        }
+      }
+
+      &--active {
+        color: #fff;
+        font-weight: 700;
+      }
+    }
+  }
+}
+
+.tomyum-panel-nav-mobile {
+  &__toggle {
+    .reset-input();
+    cursor: pointer;
+    font: inherit;
+    max-width: calc(100% - 26px);
+    padding: 10px 0;
+    text-align: left;
+
+    &:focus-visible {
+      border-radius: 4px;
+      outline: 2px solid hsl(var(--hsl-h1));
+      outline-offset: 2px;
+    }
+  }
+
+  &__parent {
+    color: hsl(var(--hsl-c2));
+    font-weight: 400;
+    margin-right: 2px;
+  }
+
+  &__menu {
+    box-shadow: 0 6px 16px fade(#000, 35%);
+    max-height: calc(100vh - 140px);
+    overflow-y: auto;
+
+    &[data-visibility="hidden"] {
+      transition: opacity 120ms, visibility 0s linear 120ms;
+      visibility: hidden;
+    }
+
+    &[data-visibility="visible"] {
+      transition: opacity 120ms, visibility 0s;
+      visibility: visible;
+    }
+
+    .header-nav-mobile__item {
+      position: relative;
+
+      &--active {
+        background-color: @osu-colour-d4;
+        color: #fff;
+        font-weight: 700;
+
+        &::before {
+          background-color: hsl(var(--hsl-h1));
+          border-radius: 10px;
+          content: "";
+          height: calc(100% - 14px);
+          left: 3px;
+          position: absolute;
+          top: 7px;
+          width: 3px;
+        }
+      }
+    }
+  }
+
+  &__group-toggle {
+    .reset-input();
+    .default-gutter-v2();
+    align-items: center;
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    font: inherit;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    padding-top: 10px;
+    text-align: left;
+    width: 100%;
+
+    &[aria-expanded="true"] .tomyum-panel-nav-mobile__group-chevron {
+      opacity: 1;
+      transform: rotate(180deg);
+    }
+  }
+
+  &__group-chevron {
+    font-size: 11px;
+    opacity: 0.7;
+    transition: transform @hover-transition-duration, opacity @hover-transition-duration;
+  }
+
+  &__children {
+    background-color: @osu-colour-b6;
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  &__child {
+    font-size: @font-size--normal-2;
+    padding-bottom: 8px;
+    padding-left: @gutter-v2 + 16px;
+    padding-top: 8px;
+  }
+
+  &__ruleset {
+    padding: 0 0 8px;
+    width: 100%;
   }
 }
 
@@ -1507,16 +1753,5 @@ html:has(.tomyum-panel) {
     gap: 10px 14px;
     height: auto;
     position: static;
-  }
-}
-
-// The panels' header row on a phone: no icon (the title beside it is hidden there anyway), tabs and search wrap.
-.header-v4--panel .header-v4__row--title {
-  @media @mobile {
-    flex-wrap: wrap;
-
-    .header-v4__icon {
-      display: none;
-    }
   }
 }
