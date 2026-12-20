@@ -470,4 +470,190 @@
             if (fieldName !== null) field.focus();
         });
     }
+
+    function tomyumSyncPanelNavAria(nav) {
+        nav.querySelectorAll('[data-click-menu-target]').forEach(function (toggle) {
+            toggle.setAttribute('aria-expanded', toggle.classList.contains('js-click-menu--active') ? 'true' : 'false');
+        });
+    }
+
+    function tomyumInitPanelNav() {
+        document.querySelectorAll('[data-panel-nav]').forEach(function (nav) {
+            tomyumSyncPanelNavAria(nav);
+            if (nav.dataset.panelNavObserved === '1') return;
+            nav.dataset.panelNavObserved = '1';
+
+            if (typeof MutationObserver !== 'undefined') {
+                new MutationObserver(function () {
+                    tomyumSyncPanelNavAria(nav);
+                }).observe(nav, { attributes: true, attributeFilter: ['class'], subtree: true });
+            }
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', tomyumInitPanelNav, { once: true });
+    } else {
+        tomyumInitPanelNav();
+    }
+
+    if (!window.tomyumPanelNav) {
+        window.tomyumPanelNav = true;
+        document.addEventListener('turbo:load', tomyumInitPanelNav);
+
+        var closeActivePanelMenu = function (nav, returnFocus) {
+            var activeToggle = nav.querySelector('.js-click-menu--active[data-click-menu-target]');
+            if (activeToggle === null) return false;
+            activeToggle.click();
+            if (returnFocus) activeToggle.focus();
+            return true;
+        };
+
+        var openPanelDropdown = function (toggle, focusPosition) {
+            if (!toggle.classList.contains('js-click-menu--active')) {
+                toggle.click();
+            }
+            if (!focusPosition) return;
+            var menuId = toggle.getAttribute('aria-controls');
+            var menu = menuId ? document.getElementById(menuId) : null;
+            if (menu === null) return;
+            var items = Array.from(menu.querySelectorAll('[role="menuitem"]'));
+            if (items.length === 0) return;
+            (focusPosition === 'last' ? items[items.length - 1] : items[0]).focus();
+        };
+
+        document.addEventListener('click', function (event) {
+            var groupToggle = event.target.closest('[data-panel-nav-mobile-group]');
+            if (groupToggle === null) return;
+            var targetId = groupToggle.getAttribute('aria-controls');
+            var children = targetId ? document.getElementById(targetId) : null;
+            if (children === null) return;
+            var expanded = groupToggle.getAttribute('aria-expanded') === 'true';
+            groupToggle.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+            children.hidden = expanded;
+        });
+
+        document.addEventListener('keydown', function (event) {
+            var nav = document.querySelector('[data-panel-nav]');
+            if (nav === null) return;
+
+            if (event.key === 'Escape') {
+                if (closeActivePanelMenu(nav, true)) {
+                    event.preventDefault();
+                }
+                return;
+            }
+
+            if (event.key === 'Tab') {
+                var openToggle = nav.querySelector('.js-click-menu--active[data-click-menu-target]');
+                if (openToggle !== null) {
+                    var openContainer = openToggle.closest('[data-panel-nav-dropdown], [data-panel-nav-mobile]');
+                    setTimeout(function () {
+                        if (
+                            openToggle.classList.contains('js-click-menu--active') &&
+                            openContainer !== null &&
+                            !openContainer.contains(document.activeElement)
+                        ) {
+                            openToggle.click();
+                        }
+                    }, 0);
+                }
+                return;
+            }
+
+            var mobileToggle = event.target.closest('[data-panel-nav-mobile-toggle]');
+            if (mobileToggle !== null && event.key === 'ArrowDown') {
+                event.preventDefault();
+                if (!mobileToggle.classList.contains('js-click-menu--active')) {
+                    mobileToggle.click();
+                }
+                var mobileMenu = nav.querySelector('[data-panel-nav-mobile-menu]');
+                var firstMobileItem = mobileMenu ? mobileMenu.querySelector('a, button') : null;
+                if (firstMobileItem !== null) firstMobileItem.focus();
+                return;
+            }
+
+            var list = event.target.closest('[data-panel-nav] .header-nav-v4--list');
+            if (list === null) return;
+
+            var topItems = Array.from(list.querySelectorAll(':scope > .header-nav-v4__item > .header-nav-v4__link'));
+            if (topItems.length === 0) return;
+
+            var topTrigger = event.target.closest('.header-nav-v4__link');
+            var topIndex = topTrigger !== null ? topItems.indexOf(topTrigger) : -1;
+
+            if (topIndex !== -1) {
+                var isDropdown = topTrigger.hasAttribute('data-panel-nav-toggle');
+                if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                    event.preventDefault();
+                    var delta = event.key === 'ArrowRight' ? 1 : -1;
+                    var nextTop = topItems[(topIndex + delta + topItems.length) % topItems.length];
+                    var hadOpen = list.querySelector('.js-click-menu--active[data-panel-nav-toggle]') !== null;
+                    if (hadOpen) {
+                        if (nextTop.hasAttribute('data-panel-nav-toggle')) {
+                            openPanelDropdown(nextTop, null);
+                        } else {
+                            closeActivePanelMenu(nav, false);
+                        }
+                    }
+                    nextTop.focus();
+                } else if (event.key === 'Home') {
+                    event.preventDefault();
+                    topItems[0].focus();
+                } else if (event.key === 'End') {
+                    event.preventDefault();
+                    topItems[topItems.length - 1].focus();
+                } else if (isDropdown && event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    openPanelDropdown(topTrigger, 'first');
+                } else if (isDropdown && event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    openPanelDropdown(topTrigger, 'last');
+                } else if (isDropdown && (event.key === 'Enter' || event.key === ' ')) {
+                    event.preventDefault();
+                    if (topTrigger.classList.contains('js-click-menu--active')) {
+                        closeActivePanelMenu(nav, true);
+                    } else {
+                        openPanelDropdown(topTrigger, 'first');
+                    }
+                }
+                return;
+            }
+
+            var menu = event.target.closest('[data-panel-nav-menu]');
+            if (menu === null) return;
+
+            var menuItems = Array.from(menu.querySelectorAll('[role="menuitem"]'));
+            var itemIndex = menuItems.indexOf(event.target.closest('[role="menuitem"]'));
+            if (itemIndex === -1) return;
+
+            if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                menuItems[(itemIndex + 1) % menuItems.length].focus();
+            } else if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                menuItems[(itemIndex - 1 + menuItems.length) % menuItems.length].focus();
+            } else if (event.key === 'Home') {
+                event.preventDefault();
+                menuItems[0].focus();
+            } else if (event.key === 'End') {
+                event.preventDefault();
+                menuItems[menuItems.length - 1].focus();
+            } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                event.preventDefault();
+                var parentDropdown = menu.closest('[data-panel-nav-dropdown]');
+                var parentToggle = parentDropdown ? parentDropdown.querySelector('[data-panel-nav-toggle]') : null;
+                var parentIndex = parentToggle !== null ? topItems.indexOf(parentToggle) : -1;
+                if (parentIndex === -1) return;
+                var dir = event.key === 'ArrowRight' ? 1 : -1;
+                var adjacentTop = topItems[(parentIndex + dir + topItems.length) % topItems.length];
+                if (adjacentTop.hasAttribute('data-panel-nav-toggle')) {
+                    openPanelDropdown(adjacentTop, 'first');
+                } else {
+                    closeActivePanelMenu(nav, false);
+                    adjacentTop.focus();
+                }
+            }
+        });
+    }
 </script>
