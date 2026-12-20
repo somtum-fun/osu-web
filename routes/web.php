@@ -215,6 +215,11 @@ Route::group(['middleware' => ['web']], function () {
             Route::get('servers', 'AdminController@servers')->name('servers');
             // TomYum: TumThai's releases as client builds, matched by the version_hash a play sends.
             Route::get('tumthai-builds', 'AdminController@tumthaiBuilds')->name('tumthai-builds');
+            // TomYum: "Bootloader Unlock" third-party osu!lazer client access requests & partner clients.
+            Route::get('client-unlocks', 'ClientUnlocksController@index')->name('client-unlocks.index');
+            Route::post('client-unlocks/clients', 'ClientUnlocksController@saveClients')->name('client-unlocks.clients');
+            Route::post('client-unlocks/grant', 'ClientUnlocksController@grant')->name('client-unlocks.grant');
+            Route::post('client-unlocks/{user}', 'ClientUnlocksController@update')->where('user', '[0-9]+')->name('client-unlocks.update');
             // TomYum: errors and crashes our clients reported (TomYum /_admin/client-errors).
             Route::get('client-errors', 'AdminController@clientErrors')->name('client-errors');
             Route::post('client-errors/{id}/{action}', 'AdminController@clientErrorAction')
@@ -512,7 +517,7 @@ Route::group(['middleware' => ['web']], function () {
         return redirect()->away("{$scheme}://{$oldHost}{$path}".($qs !== null && $qs !== '' ? "?{$qs}" : ''));
     };
     Route::get('index.php', fn () => $legacyRedirect('/index.php'));
-    foreach (['beatmaplist', 'playerranking', 'beatmap', 'song', 'profile', 'player', 'chart', 'download', 'changelog', 'forgot', 'forgot-email', 'faq'] as $legacyPage) {
+    foreach (['beatmaplist', 'playerranking', 'beatmap', 'song', 'profile', 'player', 'chart', 'pp', 'ranking', 'countryranking', 'download', 'changelog', 'forgot', 'forgot-email', 'faq', 'doyoureallywanttoaskpeppy'] as $legacyPage) {
         Route::get("p/{$legacyPage}", fn () => $legacyRedirect("/p/{$legacyPage}"));
     }
 
@@ -655,6 +660,11 @@ Route::group(['middleware' => ['web']], function () {
             Route::get('connections/{kind}/callback', 'Account\ConnectionsController@callback')->name('connections.callback');
             Route::delete('connections/{kind}', 'Account\ConnectionsController@destroy')->name('connections.destroy');
             Route::post('connections/{kind}/profile', 'Account\ConnectionsController@profile')->name('connections.profile');
+
+            // TomYum: "Bootloader Unlock" custom osu!lazer client request page (/home/account/client-unlock).
+            Route::get('client-unlock', 'Account\ClientUnlockController@show')->name('client-unlock.show');
+            Route::post('client-unlock', 'Account\ClientUnlockController@store')->name('client-unlock.store');
+            Route::delete('client-unlock', 'Account\ClientUnlockController@destroy')->name('client-unlock.destroy');
 
             // TomYum: Last.fm scrobbling.
             Route::put('render-skin', 'Account\RenderSkinController@update')->name('render-skin.update');
@@ -835,6 +845,10 @@ Route::group(['middleware' => ['web']], function () {
             Route::post('checkout/{checkout}/truemoney', 'TomYumCheckoutController@truemoney')->name('checkout.tomyum.truemoney');
             Route::post('checkout/{checkout}/stripe', 'TomYumCheckoutController@stripe')->name('checkout.tomyum.stripe');
             Route::get('checkout/{checkout}/stripe-return', 'TomYumCheckoutController@stripeReturn')->name('checkout.tomyum.stripe-return');
+            Route::post('checkout/{checkout}/ton', 'TomYumCheckoutController@tonStart')->name('checkout.tomyum.ton');
+            Route::get('checkout/{checkout}/ton', 'TomYumCheckoutController@tonShow')->name('checkout.tomyum.ton-show');
+            Route::post('checkout/{checkout}/ton/verify', 'TomYumCheckoutController@tonVerify')->name('checkout.tomyum.ton-verify');
+            Route::post('checkout/{checkout}/ton/cancel', 'TomYumCheckoutController@tonCancel')->name('checkout.tomyum.ton-cancel');
 
             Route::resource('orders', 'OrdersController', ['only' => ['destroy', 'index']]);
 
@@ -865,13 +879,38 @@ Route::group(['middleware' => ['web']], function () {
     Route::get('wrapped/{user?}', 'WrappedController@show')->name('wrapped');
 
     // redirects go here
-    route_redirect('forum/p/{post}', 'forum.posts.show');
-    route_redirect('po/{post}', 'forum.posts.show:');
-    route_redirect('forum/t/{topic}', 'forum.topics.show');
+    Route::get('bss/{any?}', fn () => redirect(wiki_url('Beatmap_ranking_procedure'), 302))->where('any', '.*');
+    Route::get('forum/p/{post}', function ($post) {
+        $p = (int) $post;
+        if ($p > 0 && \App\Models\Forum\Post::whereKey($p)->exists()) {
+            return redirect(route('forum.posts.show', ['post' => $p]), 302);
+        }
+
+        return redirect(route('forum.forums.index'), 302);
+    });
+    Route::get('po/{post}', function ($post) {
+        $p = (int) $post;
+        if ($p > 0 && \App\Models\Forum\Post::whereKey($p)->exists()) {
+            return redirect(route('forum.posts.show', ['post' => $p]), 302);
+        }
+
+        return redirect(route('forum.forums.index'), 302);
+    });
+    Route::get('forum/t/{topic}', function ($topic) {
+        $t = (int) $topic;
+        if ($t > 0 && \App\Models\Forum\Topic::whereKey($t)->exists()) {
+            return redirect(route('forum.topics.show', ['topic' => $t]), 302);
+        }
+        if (in_array($t, [13, 43, 439, 576, 729, 2003], true)) {
+            return redirect(wiki_url('Beatmap_ranking_procedure'), 302);
+        }
+
+        return redirect(route('forum.forums.index'), 302);
+    });
 
     // TomYum: legacy clients (2008-2015 builds) hit hardcoded phpBB-era URLs for every forum / profile
     // / account button in-game. Rewrite them to the modern URLs here so the buttons work. Must be
-    // registered BEFORE route_redirect('forum/{forum}', ...) below — that catch-all would otherwise
+    // registered BEFORE Route::get('forum/{forum}', ...) below — that catch-all would otherwise
     // match these .php names as a `{forum}` segment and drop the query string.
     Route::get('forum/ucp.php', function () {
         $mode = request()->query('mode');
@@ -885,20 +924,29 @@ Route::group(['middleware' => ['web']], function () {
     Route::get('forum/viewtopic.php', function () {
         $t = request()->integer('t');
         $p = request()->integer('p');
-        if ($p > 0) {
-            return redirect(route('forum.posts.show', ['post' => $p]), 301);
+        if ($p > 0 && \App\Models\Forum\Post::whereKey($p)->exists()) {
+            return redirect(route('forum.posts.show', ['post' => $p]), 302);
         }
-        if ($t > 0) {
-            return redirect(route('forum.topics.show', ['topic' => $t]), 301);
+        if ($t > 0 && \App\Models\Forum\Topic::whereKey($t)->exists()) {
+            return redirect(route('forum.topics.show', ['topic' => $t]), 302);
         }
-        return redirect(route('forum.forums.index'), 301);
+        if (in_array($t, [13, 43, 439, 576, 729, 2003], true)) {
+            return redirect(wiki_url('Beatmap_ranking_procedure'), 302);
+        }
+
+        return redirect(route('forum.forums.index'), 302);
     });
     Route::get('forum/viewforum.php', function () {
         $f = request()->integer('f');
-        if ($f > 0) {
-            return redirect(route('forum.forums.show', ['forum' => $f]), 301);
+        if ($f > 0 && \App\Models\Forum\Forum::whereKey($f)->exists()) {
+            return redirect(route('forum.forums.show', ['forum' => $f]), 302);
         }
-        return redirect(route('forum.forums.index'), 301);
+        $mapped = [2 => 11, 15 => 41, 56 => 43, 60 => 41, 109 => 12][$f] ?? 0;
+        if ($mapped > 0 && \App\Models\Forum\Forum::whereKey($mapped)->exists()) {
+            return redirect(route('forum.forums.show', ['forum' => $mapped]), 302);
+        }
+
+        return redirect(route('forum.forums.index'), 302);
     });
     Route::get('forum/memberlist.php', function () {
         $mode = request()->query('mode');
@@ -910,14 +958,26 @@ Route::group(['middleware' => ['web']], function () {
     });
     Route::get('forum/posting.php', function () {
         $t = request()->integer('t');
-        if ($t > 0) {
+        if ($t > 0 && \App\Models\Forum\Topic::whereKey($t)->exists()) {
             // Modern reply box is on the topic page itself.
-            return redirect(route('forum.topics.show', ['topic' => $t]), 301);
+            return redirect(route('forum.topics.show', ['topic' => $t]), 302);
         }
-        return redirect(route('forum.forums.index'), 301);
+
+        return redirect(route('forum.forums.index'), 302);
     });
 
-    route_redirect('forum/{forum}', 'forum.forums.show');
+    Route::get('forum/{forum}', function ($forum) {
+        $f = ctype_digit((string) $forum) ? (int) $forum : 0;
+        if ($f > 0 && \App\Models\Forum\Forum::whereKey($f)->exists()) {
+            return redirect(route('forum.forums.show', ['forum' => $f]), 302);
+        }
+        $mapped = [2 => 11, 15 => 41, 56 => 43, 60 => 41, 109 => 12][$f] ?? 0;
+        if ($mapped > 0 && \App\Models\Forum\Forum::whereKey($mapped)->exists()) {
+            return redirect(route('forum.forums.show', ['forum' => $mapped]), 302);
+        }
+
+        return redirect(route('forum.forums.index'), 302);
+    });
     // redirects to beatmapset anyways so there's no point
     // in having an another redirect on top of that
     Route::get('b/{beatmap}', 'BeatmapsController@show')->name('redirect:beatmaps.show');

@@ -224,9 +224,13 @@ class ScoresController extends Controller
         \App\Libraries\TomYumHeldScores::ensureVisible($score->getKey(), auth('api')->user() ?? auth()->user());
         $beatmap = $score->beatmap;
         $ranked = in_array($beatmap->approved, [Beatmapset::STATES['ranked'], Beatmapset::STATES['approved']], true);
-        // A custom lazer ruleset's play has no pp (its boards are by score); Relax with Perfect timing is unranked.
-        if (\App\Libraries\TomYumCustomRulesets::isCustomId($score->ruleset_id)
-            || \App\Libraries\TomYumRankedModSettings::hasUnrankedRelaxSettings($score->data->mods)) {
+        // A custom lazer ruleset's play: its pp is Pla-ra's (scores.pp, null without pp); ranked when it counts on the
+        // ruleset's boards (TomYumCustomRulesetScores goes by scores.ranked).
+        if (\App\Libraries\TomYumCustomRulesets::isCustomId($score->ruleset_id)) {
+            return ['pp' => $score->pp === null ? null : (float) $score->pp, 'ranked' => (bool) $score->ranked];
+        }
+        // Relax with Perfect timing is unranked.
+        if (\App\Libraries\TomYumRankedModSettings::hasUnrankedRelaxSettings($score->data->mods)) {
             return ['pp' => null, 'ranked' => false];
         }
         $acronyms = array_column($score->data->mods, 'acronym');

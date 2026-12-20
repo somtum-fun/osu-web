@@ -428,6 +428,7 @@ class BeatmapsController extends Controller
             array_slice($mods, 0, 16),
             array_slice($accuracies, 0, 10),
             max(0, get_int(request('misses')) ?? 0),
+            $beatmap->checksum,
         );
         if ($answer === null) {
             return response()->json(['error' => 'Pla-ra is unavailable.'], 503);

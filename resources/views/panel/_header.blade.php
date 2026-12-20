@@ -58,6 +58,7 @@
             ['Servers', 'panel.admin.servers', ['panel.admin.servers']], // TomYum
             ['Client errors', 'panel.admin.client-errors', ['panel.admin.client-errors']], // TomYum
             ['TumThai builds', 'panel.admin.tumthai-builds', ['panel.admin.tumthai-builds']], // TomYum
+            ['Client unlocks', 'panel.admin.client-unlocks.index', ['panel.admin.client-unlocks.']], // TomYum
             ['Artists', 'panel.admin.artists.index', ['panel.admin.artists.']],
             ['Contests', 'panel.admin.contests.index', ['panel.admin.contests.']],
         ]],
