@@ -45,6 +45,7 @@ class UsersController extends Controller
                 'position_after:int',
                 'rank:string',
                 'legacy_score_event:bool',
+                'occurred_at:string',
             ]
         );
 
@@ -52,8 +53,21 @@ class UsersController extends Controller
         abort_unless(isset($params['rank']), 422, 'missing rank parameter');
         abort_unless(isset($params['legacy_score_event']), 422, 'missing legacy_score_event parameter');
 
+        $ruleset = Beatmap::modeStr($rulesetId);
+        if ($ruleset === null && \App\Libraries\TomYumCustomRulesets::isCustomId($rulesetId)) {
+            $custom = \App\Libraries\TomYumCustomRulesets::findAny($rulesetId);
+            abort_if($custom === null, 422, 'unknown custom ruleset');
+            $ruleset = $custom->slug;
+            $params['ruleset_name'] = $custom->name;
+        }
+        abort_if($ruleset === null, 422, 'unknown ruleset');
+
+        if (!empty($params['occurred_at'])) {
+            $params['date'] = \Carbon\Carbon::parse($params['occurred_at']);
+        }
+
         $params['beatmap'] = Beatmap::findOrFail($beatmapId);
-        $params['ruleset'] = Beatmap::modeStr($rulesetId);
+        $params['ruleset'] = $ruleset;
         $params['user'] = User::findOrFail($userId);
 
         Event::generate('rank', $params);
@@ -65,12 +79,30 @@ class UsersController extends Controller
         $legacyScoreEvent = get_bool(request('legacy_score_event'));
         abort_unless(isset($legacyScoreEvent), 422, 'missing legacy_score_event parameter');
 
-        Event::generate('rankLost', [
+        $ruleset = Beatmap::modeStr($rulesetId);
+        $rulesetName = null;
+        if ($ruleset === null && \App\Libraries\TomYumCustomRulesets::isCustomId($rulesetId)) {
+            $custom = \App\Libraries\TomYumCustomRulesets::findAny($rulesetId);
+            abort_if($custom === null, 422, 'unknown custom ruleset');
+            $ruleset = $custom->slug;
+            $rulesetName = $custom->name;
+        }
+        abort_if($ruleset === null, 422, 'unknown ruleset');
+
+        $eventParams = [
             'legacy_score_event' => $legacyScoreEvent,
             'beatmap' => Beatmap::findOrFail($beatmapId),
-            'ruleset' => Beatmap::modeStr($rulesetId),
+            'ruleset' => $ruleset,
             'user' => User::findOrFail($userId),
-        ]);
+        ];
+        if ($rulesetName !== null) {
+            $eventParams['ruleset_name'] = $rulesetName;
+        }
+        if (($occurredAt = get_string(request('occurred_at'))) !== null && $occurredAt !== '') {
+            $eventParams['date'] = \Carbon\Carbon::parse($occurredAt);
+        }
+
+        Event::generate('rankLost', $eventParams);
         return response()->noContent();
     }
 

@@ -86,7 +86,8 @@ interface BeatmapsetUploadEvent extends EventBase {
 
 interface RankEvent extends EventBase {
   beatmap: EventBeatmap;
-  mode: Ruleset;
+  mode: Ruleset | string;
+  modeName?: string;
   rank: number;
   scoreRank: Rank;
   type: 'rank';
@@ -95,7 +96,8 @@ interface RankEvent extends EventBase {
 
 interface RankLostEvent extends EventBase {
   beatmap: EventBeatmap;
-  mode: Ruleset;
+  mode: Ruleset | string;
+  modeName?: string;
   type: 'rankLost';
   user: EventUser;
 }

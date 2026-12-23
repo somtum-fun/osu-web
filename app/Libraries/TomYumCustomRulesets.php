@@ -33,12 +33,53 @@ class TomYumCustomRulesets
 
     const CACHE_KEY = 'tomyum:custom-rulesets';
 
+    const ALL_CACHE_KEY = 'tomyum:custom-rulesets:all';
+
     /** Whether the id is a custom ruleset's (ruleset ids 0-3 are osu!'s own; RX/AP aren't rulesets on the website). */
     public static function isCustomId(mixed $rulesetId): bool
     {
         $id = get_int($rulesetId);
 
         return $id !== null && $id >= 10;
+    }
+
+    /**
+     * All registered custom rulesets by id (enabled and disabled), cached for 60s.
+     * Used when parsing or displaying historical activity entries so turning a ruleset off never breaks old events.
+     *
+     * @return array<int, TomYumCustomRuleset>
+     */
+    public static function all(): array
+    {
+        return Cache::remember(static::ALL_CACHE_KEY, 60, function () {
+            try {
+                return TomYumCustomRuleset::orderBy('id')->get()->keyBy('id')->all();
+            } catch (QueryException) {
+                return [];
+            }
+        });
+    }
+
+    public static function findAny(mixed $rulesetId): ?TomYumCustomRuleset
+    {
+        $id = get_int($rulesetId);
+
+        return $id === null ? null : (static::all()[$id] ?? null);
+    }
+
+    public static function findAnyBySlugOrName(mixed $value): ?TomYumCustomRuleset
+    {
+        if (!is_string($value) || trim($value) === '') {
+            return null;
+        }
+        $needle = trim($value);
+        foreach (static::all() as $ruleset) {
+            if (strcasecmp($ruleset->slug, $needle) === 0 || strcasecmp($ruleset->name, $needle) === 0) {
+                return $ruleset;
+            }
+        }
+
+        return null;
     }
 
     /**

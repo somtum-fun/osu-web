@@ -112,7 +112,7 @@ export default function parseEvent(event: EventJson, modifiers: Modifiers): { ba
         badge: <div className={`score-rank score-rank--${event.scoreRank}`} />,
         mappings: {
           beatmap: <em><a href={event.beatmap.url}>{event.beatmap.title}</a></em>,
-          mode: trans(`beatmaps.mode.${event.mode}`),
+          mode: event.modeName ?? (transExists(`beatmaps.mode.${event.mode}`) ? trans(`beatmaps.mode.${event.mode}`) : event.mode),
           rank,
           user: <strong><em><a href={event.user.url}>{event.user.username}</a></em></strong>,
         },
@@ -124,7 +124,7 @@ export default function parseEvent(event: EventJson, modifiers: Modifiers): { ba
         badge: <span className='fas fa-angle-double-down' />,
         mappings: {
           beatmap: <em><a href={event.beatmap.url}>{event.beatmap.title}</a></em>,
-          mode: trans(`beatmaps.mode.${event.mode}`),
+          mode: event.modeName ?? (transExists(`beatmaps.mode.${event.mode}`) ? trans(`beatmaps.mode.${event.mode}`) : event.mode),
           user: <strong><em><a href={event.user.url}>{event.user.username}</a></em></strong>,
         },
       };

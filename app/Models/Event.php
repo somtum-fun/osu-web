@@ -177,8 +177,9 @@ class Event extends Model
             case 'rank':
                 $beatmap = $options['beatmap'];
                 $ruleset = $options['ruleset'];
-                $rulesetName = osu_trans("beatmaps.mode.{$ruleset}");
-                $beatmapLink = static::beatmapLink($beatmap, $ruleset);
+                $customRuleset = \App\Libraries\TomYumCustomRulesets::findAnyBySlugOrName((string) $ruleset);
+                $rulesetName = $options['ruleset_name'] ?? ($customRuleset?->name ?? osu_trans("beatmaps.mode.{$ruleset}"));
+                $beatmapLink = static::beatmapLink($beatmap, $customRuleset?->slug ?? $ruleset);
                 $user = $options['user'];
                 $userLink = static::userLink($user);
                 $positionAfter = $options['position_after'];
@@ -197,6 +198,9 @@ class Event extends Model
                     'epicfactor' => ($positionAfter === 1 && $ruleset === 'osu' && $beatmap->passcount > 250 ? 8 : ($positionAfter < 10 ? 4 : ($positionAfter < 40 ? 2 : 1))),
                     'legacy_score_event' => $legacyScoreEvent,
                 ];
+                if (isset($options['date'])) {
+                    $params['date'] = $options['date'];
+                }
                 break;
 
             case 'rankLost':
@@ -205,8 +209,9 @@ class Event extends Model
                 $user = $options['user'];
                 $legacyScoreEvent = $options['legacy_score_event'];
 
-                $rulesetName = osu_trans("beatmaps.mode.{$ruleset}");
-                $beatmapLink = static::beatmapLink($beatmap, $ruleset);
+                $customRuleset = \App\Libraries\TomYumCustomRulesets::findAnyBySlugOrName((string) $ruleset);
+                $rulesetName = $options['ruleset_name'] ?? ($customRuleset?->name ?? osu_trans("beatmaps.mode.{$ruleset}"));
+                $beatmapLink = static::beatmapLink($beatmap, $customRuleset?->slug ?? $ruleset);
                 $userLink = static::userLink($user);
 
                 $template = '%s has lost first place on %s (%s)';
@@ -220,6 +225,9 @@ class Event extends Model
                     'epicfactor' => 2,
                     'legacy_score_event' => $legacyScoreEvent,
                 ];
+                if (isset($options['date'])) {
+                    $params['date'] = $options['date'];
+                }
                 break;
 
             case 'usernameChange':
@@ -352,6 +360,8 @@ class Event extends Model
             case 'osu!catch':
                 return 'fruits';
         }
+
+        return \App\Libraries\TomYumCustomRulesets::findAnyBySlugOrName((string) $mode)?->slug;
     }
 
     public function parseFailure($reason)
@@ -444,13 +454,18 @@ class Event extends Model
             return $this->parseFailure("unknown mode ({$matches['mode']})");
         }
 
-        return [
+        $out = [
             'scoreRank' => $matches['scoreRank'],
             'rank' => intval($matches['rank']),
             'mode' => $mode,
             'beatmap' => $this->arrayBeatmap($matches),
             'user' => $this->arrayUser($matches),
         ];
+        if (($custom = \App\Libraries\TomYumCustomRulesets::findAnyBySlugOrName($mode)) !== null) {
+            $out['modeName'] = $custom->name;
+        }
+
+        return $out;
     }
 
     public function parseMatchesRankLost($matches)
@@ -460,11 +475,16 @@ class Event extends Model
             return $this->parseFailure("unknown mode ({$matches['mode']})");
         }
 
-        return [
+        $out = [
             'mode' => $mode,
             'beatmap' => $this->arrayBeatmap($matches),
             'user' => $this->arrayUser($matches),
         ];
+        if (($custom = \App\Libraries\TomYumCustomRulesets::findAnyBySlugOrName($mode)) !== null) {
+            $out['modeName'] = $custom->name;
+        }
+
+        return $out;
     }
 
     public function parseMatchesUsernameChange($matches)

@@ -372,6 +372,13 @@ class BeatmapsController extends Controller
                 ?? Ruleset::tryFromName($params['mode'])
                 ?? Ruleset::tryFrom($params['m'] ?? Ruleset::NULL)
             )?->legacyName();
+
+            if ($ruleset === null) {
+                $customSlug = $params['ruleset'] ?? $params['mode'];
+                if (is_string($customSlug) && ($custom = \App\Libraries\TomYumCustomRulesets::findBySlug($customSlug)) !== null) {
+                    $ruleset = $custom->slug;
+                }
+            }
         }
 
         $ruleset ??= $beatmapRuleset;
