@@ -54,10 +54,12 @@
         .replay-prov__sub { font-size: 12px; opacity: 0.72; margin-top: 2px; }
         .replay-prov__split { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 12px; }
         .replay-prov__box { background: rgba(0, 0, 0, 0.22); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 8px; padding: 12px 14px; min-width: 0; overflow-wrap: anywhere; }
-        .replay-prov__box h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.85; }
+        .replay-prov__box h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.85; }
         .replay-prov__kv { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
         .replay-prov__kv-item { background: rgba(255, 255, 255, 0.06); border-radius: 5px; padding: 2px 7px; font-size: 12px; font-family: monospace; }
         .replay-prov__row--active { background: rgba(255, 204, 34, 0.08); }
+        .replay-prov__table-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        .replay-prov__wrap { overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
     </style>
 
     <div class="osu-page osu-page--admin tomyum-panel">
@@ -441,10 +443,11 @@
 
                 {{-- ±30 Minute Anti-Cheat & Evidence Timeline --}}
                 <div style="margin-top: 16px">
-                    <h3 style="margin: 0 0 8px"><i class="fas fa-stream"></i> ±30 Minute Anti-Cheat, Circleguard &amp; Evidence Timeline</h3>
+                    <h3 style="display: flex; align-items: center; gap: 8px; margin: 0 0 8px"><i class="fas fa-stream"></i> ±30 Minute Anti-Cheat, Circleguard &amp; Evidence Timeline</h3>
                     @if (empty($inspected['timeline']))
                         <p class="tomyum-panel__hint" style="margin: 0">No flag-history changes, staff log alerts, impossible-score evidence, or Circleguard detections within ±30 minutes of this replay.</p>
                     @else
+                        <div class="replay-prov__table-wrap">
                         <table class="tomyum-panel__table">
                             <thead>
                                 <tr>
@@ -489,6 +492,7 @@
                                 @endforeach
                             </tbody>
                         </table>
+                        </div>
                     @endif
                 </div>
             </div>
@@ -502,17 +506,18 @@
             @if (count($rows) === 0)
                 <p class="tomyum-panel__empty">No recorded replays matched your filters yet. New lazer and stable submissions appear here automatically, or search any historical Score ID / URL above to correlate it on demand.</p>
             @else
+                <div class="replay-prov__table-wrap">
                 <table class="tomyum-panel__table">
                     <thead>
                         <tr>
-                            <th style="width: 145px">When</th>
-                            <th style="width: 170px">Player</th>
+                            <th style="width: 115px">When</th>
+                            <th style="width: 135px">Player</th>
                             <th>Beatmap / Mods / PP</th>
-                            <th style="width: 165px">Source / Client</th>
-                            <th style="width: 175px">Machine</th>
+                            <th style="width: 145px">Source / Client</th>
+                            <th style="width: 135px">Machine</th>
                             <th style="width: 210px">Tablet / Filters</th>
-                            <th style="width: 165px">AC @ Play Time</th>
-                            <th style="width: 120px"></th>
+                            <th style="width: 150px">AC @ Play Time</th>
+                            <th style="width: 90px"></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -548,7 +553,7 @@
                                         <div><span class="tomyum-panel__badge tomyum-panel__badge--error">RESTRICTED</span></div>
                                     @endif
                                 </td>
-                                <td>
+                                <td class="replay-prov__wrap">
                                     @if ($row['beatmap_id'] > 0)
                                         <a href="{{ url('/b/'.$row['beatmap_id']) }}">{{ $row['beatmap_title'] }}</a>
                                     @else
@@ -585,7 +590,7 @@
                                         <span class="tomyum-panel__muted">—</span>
                                     @endif
                                 </td>
-                                <td>
+                                <td class="replay-prov__wrap" style="max-width: 230px">
                                     @if (present($row['tablet_summary']))
                                         {{ $row['tablet_summary'] }}
                                     @else
@@ -618,6 +623,7 @@
                         @endforeach
                     </tbody>
                 </table>
+                </div>
             @endif
         </div>
     </div>

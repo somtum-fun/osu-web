@@ -11,16 +11,18 @@
         ['title' => 'Anti-cheat'],
     ]])
     <div class="osu-page osu-page--admin tomyum-panel">
-        <div class="tomyum-panel__card" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap">
-            <div>
-                <h2 style="margin-bottom: 4px"><i class="fas fa-film"></i>Replay &amp; Score Provenance Inspector</h2>
-                <p class="tomyum-panel__hint" style="margin: 0">
-                    Look up any lazer or stable replay by Score ID / URL, player, or machine hash: which machine &amp; client set it, OpenTabletDriver filters, active findings, and ±30m anti-cheat timeline.
-                </p>
-            </div>
-            <div class="tomyum-panel__row" style="gap: 8px; margin: 0">
-                <a class="btn-osu-big btn-osu-big--rounded-thin" href="{{ route('panel.admin.anticheat.replays') }}"><i class="fas fa-search"></i>Open Replay Inspector</a>
-                <a class="btn-osu-big btn-osu-big--rounded-thin btn-osu-big--panel-secondary" href="{{ route('panel.admin.anticheat.replays', ['flagged' => 1]) }}"><i class="fas fa-flag"></i>Flagged plays</a>
+        <div class="tomyum-panel__card">
+            <div class="tomyum-panel__card-head" style="align-items: center">
+                <div>
+                    <h2 style="margin-bottom: 4px"><i class="fas fa-film"></i>Replay &amp; Score Provenance Inspector</h2>
+                    <p class="tomyum-panel__hint" style="margin: 0">
+                        Look up any lazer or stable replay by Score ID / URL, player, or machine hash: which machine &amp; client set it, OpenTabletDriver filters, active findings, and ±30m anti-cheat timeline.
+                    </p>
+                </div>
+                <div class="tomyum-panel__row" style="gap: 8px; margin: 0">
+                    <a class="btn-osu-big btn-osu-big--rounded-thin" href="{{ route('panel.admin.anticheat.replays') }}"><i class="fas fa-search"></i>Open Replay Inspector</a>
+                    <a class="btn-osu-big btn-osu-big--rounded-thin btn-osu-big--panel-secondary" href="{{ route('panel.admin.anticheat.replays', ['flagged' => 1]) }}"><i class="fas fa-flag"></i>Flagged plays</a>
+                </div>
             </div>
         </div>
 
