@@ -489,19 +489,29 @@ class TomYumClientUnlock
             $notes[] = 'Release notes mention '.count(array_unique(array_map('strtolower', $m32[1]))).' MD5(s) (not auto-trusted without binary download).';
         }
 
-        // 3. Download desktop .zip assets (win/linux/mac portable <= 260 MB, up to 3) to independently hash
-        // osu.Game.dll + osu.Game.Rulesets.Osu.dll and check third-party lock references.
+        // 3. Download desktop .zip / Velopack *-full.nupkg assets (win/linux/mac/portable <= 450 MB, up to 5) to independently hash
+        // osu.Game.dll + osu.Game.Rulesets.Osu.dll across every desktop runner and check third-party lock references.
         $zipAssets = [];
         foreach ($assets as $asset) {
             $name = strtolower((string) ($asset['name'] ?? ''));
             $size = (int) ($asset['size'] ?? 0);
             $dlUrl = (string) ($asset['browser_download_url'] ?? '');
-            if ($dlUrl === '' || !str_ends_with($name, '.zip') || $size <= 1024 || $size > 260 * 1024 * 1024) {
+            $isZipOrFullNupkg = str_ends_with($name, '.zip') || str_ends_with($name, '-full.nupkg');
+            if ($dlUrl === '' || !$isZipOrFullNupkg || $size <= 1024 || $size > 450 * 1024 * 1024) {
                 continue;
             }
-            if (str_contains($name, 'linux') || str_contains($name, 'win') || str_contains($name, 'osx') || str_contains($name, 'mac') || str_contains($name, 'portable')) {
+            if (
+                str_ends_with($name, '-full.nupkg')
+                || str_contains($name, 'linux')
+                || str_contains($name, 'win')
+                || str_contains($name, 'osx')
+                || str_contains($name, 'mac')
+                || str_contains($name, 'intel')
+                || str_contains($name, 'silicon')
+                || str_contains($name, 'portable')
+            ) {
                 $zipAssets[] = $asset;
-                if (count($zipAssets) >= 3) {
+                if (count($zipAssets) >= 5) {
                     break;
                 }
             }
@@ -514,7 +524,7 @@ class TomYumClientUnlock
                     continue;
                 }
                 try {
-                    $dl = \Illuminate\Support\Facades\Http::timeout(45)
+                    $dl = \Illuminate\Support\Facades\Http::timeout(120)
                         ->withHeaders(['User-Agent' => 'somtum-partner-checker/1.0'])
                         ->sink($tmp)
                         ->get((string) $chosenZip['browser_download_url']);
@@ -577,9 +587,17 @@ class TomYumClientUnlock
         }
 
         // 4. Derive Android stand-in MD5 if an APK asset is present and tag looks like a version.
+        // Morasooma builds Android with `-p:Version=${VERSION#v}` (e.g. `2026.1213.0-Android` or `2026.1223.2-somtum-Android`),
+        // while standard lazer tags use `<ver>-lazer-Android`.
         foreach ($assets as $asset) {
             if (str_ends_with(strtolower((string) ($asset['name'] ?? '')), '.apk')) {
-                if (preg_match('/(\d{4}\.\d{3,4}\.\d+)/', $tag, $mv) === 1) {
+                $cleanSemver = ltrim(trim($tag), 'vV');
+                if ($cleanSemver !== '' && preg_match('/\A\d{4}\.\d{3,4}\.\d+(?:-[A-Za-z0-9._-]+)?\z/', $cleanSemver) === 1) {
+                    $semverMd5 = md5($cleanSemver.'-Android');
+                    $versionHashes[] = $semverMd5;
+                    $notes[] = "Derived Android stand-in MD5 ({$cleanSemver}-Android): {$semverMd5}";
+                }
+                if (preg_match('/(\d{4}\.\d{3,4}\.\d+)/', $tag, $mv) === 1 && $cleanSemver !== $mv[1].'-lazer') {
                     $androidMd5 = md5($mv[1].'-lazer-Android');
                     $versionHashes[] = $androidMd5;
                     $notes[] = "Derived Android stand-in MD5 ({$mv[1]}-lazer-Android): {$androidMd5}";
