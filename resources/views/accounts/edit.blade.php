@@ -185,7 +185,9 @@
 
         @include('accounts._edit_connections')
 
-        @include('accounts._edit_client_unlock')
+        @if (\App\Libraries\TomYumClientUnlock::selfServiceEnabled())
+            @include('accounts._edit_client_unlock')
+        @endif
 
         @include('accounts._edit_lastfm')
 

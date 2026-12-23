@@ -24,6 +24,7 @@ class ClientUnlockController extends Controller
 
     public function show()
     {
+        abort_unless(TomYumClientUnlock::selfServiceEnabled(), 404);
         $user = Auth::user();
         $eligibility = TomYumClientUnlock::eligibility($user);
 
@@ -38,6 +39,7 @@ class ClientUnlockController extends Controller
 
     public function store()
     {
+        abort_unless(TomYumClientUnlock::selfServiceEnabled(), 404);
         $user = Auth::user();
         if (!Request::boolean('accept_rules')) {
             return $this->back('error', 'Please read and accept all custom-client risk and liveplay terms first.');
@@ -60,6 +62,7 @@ class ClientUnlockController extends Controller
 
     public function destroy()
     {
+        abort_unless(TomYumClientUnlock::selfServiceEnabled(), 404);
         $user = Auth::user();
         $row = TomYumClientUnlock::forUser($user);
         if ($row !== null && $row->status === TomYumClientUnlock::STATUS_LIVEPLAY) {

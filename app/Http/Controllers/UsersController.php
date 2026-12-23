@@ -1316,6 +1316,13 @@ class UsersController extends Controller
                 return error_popup($blocked['message'], 403);
             }
 
+            if ($source === 'lazer') {
+                $hwRefusal = \App\Libraries\TomYumLazerClient::registrationRefusal(\Request::instance());
+                if ($hwRefusal !== null) {
+                    return error_popup($hwRefusal, 403);
+                }
+            }
+
             if ($isCheck) {
                 return response()->noContent();
             }

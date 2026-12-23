@@ -223,35 +223,45 @@
 
 @php
     $clientUnlockRow = App\Libraries\TomYumClientUnlock::forUser($target);
-    $clientUnlockedEffective = App\Libraries\TomYumClientUnlock::isUnlocked($target);
+    $clientUnlockedLazer = App\Libraries\TomYumClientUnlock::isUnlocked($target, App\Libraries\TomYumClientUnlock::SCOPE_LAZER);
+    $clientUnlockedStable = App\Libraries\TomYumClientUnlock::isUnlocked($target, App\Libraries\TomYumClientUnlock::SCOPE_STABLE);
+    $clientUnlockedEffective = $clientUnlockedLazer || $clientUnlockedStable;
+    $currentUnlockScope = App\Libraries\TomYumClientUnlock::normalizeScope($clientUnlockRow->client_scope ?? 'lazer');
 @endphp
 <div class="tomyum-panel__card" id="client-unlock">
     <h2>
-        <i class="fas fa-unlock-alt"></i>Custom client unlock ("Bootloader Unlock")
+        <i class="fas fa-unlock-alt"></i>Custom client unlock (Admin-only)
         @if ($clientUnlockedEffective)
-            <span class="tomyum-panel__pill">{{ $clientUnlockRow === null ? 'unlocked (server whitelist)' : 'unlocked' }}</span>
+            <span class="tomyum-panel__pill">{{ $clientUnlockRow === null ? 'unlocked (server whitelist)' : 'unlocked: '.App\Libraries\TomYumClientUnlock::scopeLabel($currentUnlockScope) }}</span>
         @elseif ($clientUnlockRow !== null && $clientUnlockRow->status === 'pending')
-            <span class="tomyum-panel__badge">PENDING</span>
+            <span class="tomyum-panel__badge">PENDING ({{ App\Libraries\TomYumClientUnlock::scopeLabel($currentUnlockScope) }})</span>
         @elseif ($clientUnlockRow !== null)
             <span class="tomyum-panel__pill tomyum-panel__pill--bad">{{ App\Libraries\TomYumClientUnlock::STATUSES[$clientUnlockRow->status] ?? $clientUnlockRow->status }}</span>
         @else
-            <span class="tomyum-panel__badge">Locked (TumThai only)</span>
+            <span class="tomyum-panel__badge">Locked (TumThai &amp; Somtum Stable only)</span>
         @endif
     </h2>
     <p class="tomyum-panel__hint">
-        Admin override: directly unlock, require a liveplay, or revoke custom osu!lazer client access for {{ $target->username }}
-        (official 4 modes only, mandatory replay; players on the anti-cheat whitelist above also qualify automatically unless revoked or pending liveplay).
-        <a href="{{ route('panel.admin.client-unlocks.index') }}">Open full Client Unlocks queue &amp; Partner Clients &rarr;</a>
+        Admin-only custom-client override: unlock <b>osu!(lazer)</b> (approved Partner Clients on official 4 modes), <b>osu!(stable)</b> (non-Somtum stable clients), or <b>Both</b> for {{ $target->username }}, require a liveplay, or revoke access.
+        <a href="{{ route('panel.admin.client-unlocks.index') }}">Open full Client Unlocks &amp; Partner Clients &rarr;</a>
     </p>
     <form method="POST" action="{{ route('panel.admin.client-unlocks.update', ['user' => $userId]) }}" class="tomyum-panel__row" style="align-items: flex-end; flex-wrap: wrap; gap: 10px">
         @csrf
         <input type="hidden" name="from" value="user">
-        <label class="input-container tomyum-panel__field" style="flex: 0 1 200px">
-            <span class="input-container__label">Client name</span>
-            <input class="input-text" type="text" name="client_name" value="{{ $clientUnlockRow->client_name ?? 'Morasooma' }}" maxlength="64">
+        <label class="input-container tomyum-panel__field" style="flex: 0 1 190px">
+            <span class="input-container__label">Client target</span>
+            <select class="input-text" name="client_scope">
+                @foreach (App\Libraries\TomYumClientUnlock::SCOPES as $scopeKey => $scopeLabel)
+                    <option value="{{ $scopeKey }}" @selected($currentUnlockScope === $scopeKey)>{{ $scopeLabel }}</option>
+                @endforeach
+            </select>
         </label>
-        <label class="input-container tomyum-panel__field" style="flex: 1 1 260px">
-            <span class="input-container__label">Staff note (shown to player)</span>
+        <label class="input-container tomyum-panel__field" style="flex: 0 1 180px">
+            <span class="input-container__label">Client name</span>
+            <input class="input-text" type="text" name="client_name" value="{{ $clientUnlockRow->client_name ?? 'Custom client' }}" maxlength="64">
+        </label>
+        <label class="input-container tomyum-panel__field" style="flex: 1 1 240px">
+            <span class="input-container__label">Staff note</span>
             <input class="input-text" type="text" name="staff_note" value="{{ $clientUnlockRow->staff_note ?? '' }}" placeholder="Optional note / liveplay reason…" maxlength="1500">
         </label>
         <button class="btn-osu-big btn-osu-big--rounded-small" type="submit" name="status" value="approved">

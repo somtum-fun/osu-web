@@ -190,6 +190,9 @@ class TomYumScoreProvenance
 
             $guardSnap = static::fetchLazerGuardSnapshot($userId, $clientHashes);
             $env = is_string($guardSnap['env'] ?? null) ? $guardSnap['env'] : null;
+            if ($clientHashes === null && $env !== null) {
+                $clientHashes = TomYumClientUnlock::partnerClientHashesFromEnv(TomYumClientUnlock::parseGuardEnv($env));
+            }
             $sys = is_string($guardSnap['sys'] ?? null) ? $guardSnap['sys'] : null;
             $details = is_string($guardSnap['details'] ?? null) ? $guardSnap['details'] : null;
             $pkmsDetails = is_string($guardSnap['pkms_details'] ?? null) ? $guardSnap['pkms_details'] : null;
@@ -207,8 +210,8 @@ class TomYumScoreProvenance
             $acFindings = max(0, (int) ($guardSnap['findings'] ?? 0));
             $acVerdict = match (true) {
                 $guardLevel === 'flagged' => 'flagged',
-                str_starts_with($clientFamily, 'partner:') && TomYumClientUnlock::isUnlocked($userId) => 'partner_unlocked',
                 $guardLevel === 'verified' => 'verified',
+                str_starts_with($clientFamily, 'partner:') && TomYumClientUnlock::isUnlocked($userId, TomYumClientUnlock::SCOPE_LAZER) => 'partner_unlocked',
                 $guardLevel === 'unverified' => 'unverified',
                 default => 'unknown',
             };
@@ -1343,6 +1346,11 @@ class TomYumScoreProvenance
                     'user_id' => $userId,
                     'client_hashes' => $clientHashes,
                 ]);
+                if ($resp->successful() && is_array($json = $resp->json())) {
+                    return $json;
+                }
+            } else {
+                $resp = $admin->get("/lazer/guard-check/{$userId}");
                 if ($resp->successful() && is_array($json = $resp->json())) {
                     return $json;
                 }

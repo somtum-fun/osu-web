@@ -39,6 +39,42 @@ class TomYumClientUnlock
         self::STATUS_REVOKED => 'Locked / Revoked',
     ];
 
+    public const SCOPE_LAZER = 'lazer';
+    public const SCOPE_STABLE = 'stable';
+    public const SCOPE_BOTH = 'both';
+
+    public const SCOPES = [
+        self::SCOPE_LAZER => 'osu!(lazer)',
+        self::SCOPE_STABLE => 'osu!(stable)',
+        self::SCOPE_BOTH => 'Both (lazer + osu!stable)',
+    ];
+
+    public static function selfServiceEnabled(): bool
+    {
+        return (bool) ($GLOBALS['cfg']['osu']['scores']['tomyum_client_unlock_self_service'] ?? false);
+    }
+
+    public static function normalizeScope(mixed $raw): string
+    {
+        $clean = is_string($raw) ? strtolower(trim($raw)) : '';
+
+        return array_key_exists($clean, static::SCOPES) ? $clean : static::SCOPE_LAZER;
+    }
+
+    public static function scopeLabel(mixed $raw): string
+    {
+        $scope = static::normalizeScope($raw);
+
+        return static::SCOPES[$scope] ?? $scope;
+    }
+
+    public static function scopeAllows(mixed $rowScope, string $needed): bool
+    {
+        $scope = static::normalizeScope($rowScope);
+
+        return $scope === static::SCOPE_BOTH || $scope === $needed;
+    }
+
     public const CLIENT_CHOICES = [
         'Morasooma' => 'Morasooma (osu!lazer fork)',
         'osu!lazer (official)' => 'osu!lazer (official ppy build)',
@@ -108,14 +144,15 @@ class TomYumClientUnlock
     }
 
     /**
-     * Whether $user is unlocked for approved third-party partner clients:
-     * explicitly approved by Admin, or whitelisted on this server (unless explicitly revoked or pending liveplay).
+     * Whether $user is unlocked for approved third-party custom clients in $scope ('lazer' or 'stable'):
+     * explicitly approved by Admin for that scope (or 'both'), or whitelisted on this server (unless explicitly revoked or pending liveplay).
      */
-    public static function isUnlocked(User|int $user): bool
+    public static function isUnlocked(User|int $user, string $scope = self::SCOPE_LAZER): bool
     {
         $row = static::forUser($user);
         if ($row !== null) {
-            return $row->status === static::STATUS_APPROVED;
+            return $row->status === static::STATUS_APPROVED
+                && static::scopeAllows($row->client_scope ?? static::SCOPE_LAZER, $scope);
         }
 
         return TomYumAccount::isWhitelisted($user);
@@ -177,7 +214,7 @@ class TomYumClientUnlock
         DB::table(static::TABLE)->where('user_id', $user->getKey())->delete();
     }
 
-    public static function setStatus(int $userId, string $status, int $actorId, ?string $staffNote = null, ?string $clientName = null): void
+    public static function setStatus(int $userId, string $status, int $actorId, ?string $staffNote = null, ?string $clientName = null, ?string $clientScope = null): void
     {
         if (!static::tableReady() || !array_key_exists($status, static::STATUSES)) {
             return;
@@ -186,9 +223,11 @@ class TomYumClientUnlock
         $now = Carbon::now();
         $existing = DB::table(static::TABLE)->where('user_id', $userId)->first();
         $note = $staffNote !== null && trim($staffNote) !== '' ? mb_substr(trim($staffNote), 0, 1500) : null;
+        $hasScopeCol = Schema::hasColumn(static::TABLE, 'client_scope');
+        $normalizedScope = $clientScope !== null ? static::normalizeScope($clientScope) : null;
 
         if ($existing === null) {
-            DB::table(static::TABLE)->insert([
+            $insert = [
                 'user_id' => $userId,
                 'client_name' => $clientName !== null && trim($clientName) !== '' ? mb_substr(trim($clientName), 0, 64) : 'Custom client',
                 'status' => $status,
@@ -197,7 +236,11 @@ class TomYumClientUnlock
                 'reviewed_at' => $now,
                 'created_at' => $now,
                 'updated_at' => $now,
-            ]);
+            ];
+            if ($hasScopeCol) {
+                $insert['client_scope'] = $normalizedScope ?? static::SCOPE_LAZER;
+            }
+            DB::table(static::TABLE)->insert($insert);
         } else {
             $update = [
                 'status' => $status,
@@ -208,6 +251,9 @@ class TomYumClientUnlock
             ];
             if ($clientName !== null && trim($clientName) !== '') {
                 $update['client_name'] = mb_substr(trim($clientName), 0, 64);
+            }
+            if ($hasScopeCol && $normalizedScope !== null) {
+                $update['client_scope'] = $normalizedScope;
             }
             DB::table(static::TABLE)->where('user_id', $userId)->update($update);
         }
@@ -287,6 +333,273 @@ class TomYumClientUnlock
         }
 
         return $out;
+    }
+
+    /**
+     * Parses comma/space/newline-separated 64-hex SHA-256 hashes (e.g. osu.Game.Rulesets.Osu.dll) into a deduplicated lowercase list.
+     *
+     * @return string[]
+     */
+    public static function normalizeSha256Hashes(mixed $raw): array
+    {
+        if (is_array($raw)) {
+            $raw = implode(',', $raw);
+        }
+        if (!is_string($raw) || trim($raw) === '') {
+            return [];
+        }
+
+        $out = [];
+        foreach (preg_split('/[\s,;]+/', strtolower(trim($raw))) ?: [] as $part) {
+            if (preg_match('/\A[0-9a-f]{64}\z/', $part) === 1 && !in_array($part, $out, true)) {
+                $out[] = $part;
+            }
+        }
+
+        return $out;
+    }
+
+    /** Normalizes a GitHub "owner/repo" string (accepts full https://github.com/owner/repo URLs too), or returns null. */
+    public static function normalizeGithubRepo(mixed $raw): ?string
+    {
+        if (!is_string($raw) || trim($raw) === '') {
+            return null;
+        }
+        $clean = trim($raw);
+        if (preg_match('#\Ahttps?://github\.com/([A-Za-z0-9._-]+/[A-Za-z0-9._-]+?)(?:\.git|/releases.*|/)?\z#i', $clean, $m) === 1) {
+            $clean = $m[1];
+        }
+
+        return preg_match('/\A[A-Za-z0-9._-]{1,64}\/[A-Za-z0-9._-]{1,64}\z/', $clean) === 1 ? $clean : null;
+    }
+
+    /**
+     * Parses LazerGuard's signed env context ("k=v;k=v") into a lowercase key => value map.
+     *
+     * @return array<string, string>
+     */
+    public static function parseGuardEnv(?string $env): array
+    {
+        if (!is_string($env) || trim($env) === '') {
+            return [];
+        }
+
+        $out = [];
+        foreach (explode(';', $env) as $part) {
+            $eq = strpos($part, '=');
+            if ($eq === false || $eq <= 0) {
+                continue;
+            }
+            $k = strtolower(trim(substr($part, 0, $eq)));
+            $v = trim(substr($part, $eq + 1));
+            if ($k !== '' && $v !== '') {
+                $out[$k] = $v;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Builds a TumThai/osu!(stable)-compatible 5-part client_hashes string
+     * (`path_md5::adapters_md5:uninstall_md5:machine_md5:`) from Partner Guard's signed `env` fields, or null.
+     *
+     * @param array<string, string> $env
+     */
+    public static function partnerClientHashesFromEnv(array $env): ?string
+    {
+        $pPath = strtolower(trim($env['p_path'] ?? ''));
+        $pAdp = strtolower(trim($env['p_adp'] ?? ''));
+        $pUid = strtolower(trim($env['p_uid'] ?? ''));
+        $pMid = strtolower(trim($env['p_mid'] ?? ''));
+
+        if (
+            preg_match('/\A[0-9a-f]{32}\z/', $pPath) !== 1
+            || preg_match('/\A[0-9a-f]{32}\z/', $pAdp) !== 1
+            || preg_match('/\A[0-9a-f]{32}\z/', $pUid) !== 1
+            || ($pMid !== '' && preg_match('/\A[0-9a-f]{32}\z/', $pMid) !== 1)
+        ) {
+            return null;
+        }
+
+        return "{$pPath}::{$pAdp}:{$pUid}:{$pMid}:";
+    }
+
+    /**
+     * Fetches the latest GitHub Release for $repo, extracts osu.Game.dll MD5 + osu.Game.Rulesets.Osu.dll SHA-256
+     * (from checksums JSON asset or desktop .zip archive), and verifies whether third-party assist locks appear intact.
+     *
+     * @return array{ok: bool, error?: string, repo: string, tag?: string, url?: string, published_at?: string, version_hashes: string[], ruleset_hashes: string[], lock_status: string, lock_detail: string, notes: string[]}
+     */
+    public static function inspectGithubRelease(string $repo): array
+    {
+        $cleanRepo = static::normalizeGithubRepo($repo);
+        if ($cleanRepo === null) {
+            return ['ok' => false, 'error' => 'Invalid GitHub repo (expected owner/repo).', 'repo' => $repo, 'version_hashes' => [], 'ruleset_hashes' => [], 'lock_status' => 'unknown', 'lock_detail' => '', 'notes' => []];
+        }
+
+        try {
+            $resp = \Illuminate\Support\Facades\Http::timeout(12)
+                ->withHeaders([
+                    'User-Agent' => 'somtum-partner-checker/1.0',
+                    'Accept' => 'application/vnd.github+json',
+                ])
+                ->get("https://api.github.com/repos/{$cleanRepo}/releases/latest");
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => 'GitHub API request failed: '.$e->getMessage(), 'repo' => $cleanRepo, 'version_hashes' => [], 'ruleset_hashes' => [], 'lock_status' => 'unknown', 'lock_detail' => '', 'notes' => []];
+        }
+
+        if (!$resp->successful() || !is_array($release = $resp->json())) {
+            return ['ok' => false, 'error' => "GitHub API returned HTTP {$resp->status()} for {$cleanRepo}.", 'repo' => $cleanRepo, 'version_hashes' => [], 'ruleset_hashes' => [], 'lock_status' => 'unknown', 'lock_detail' => '', 'notes' => []];
+        }
+
+        $tag = (string) ($release['tag_name'] ?? '');
+        $url = (string) ($release['html_url'] ?? "https://github.com/{$cleanRepo}/releases");
+        $publishedAt = (string) ($release['published_at'] ?? '');
+        $body = (string) ($release['body'] ?? '');
+        $assets = is_array($release['assets'] ?? null) ? $release['assets'] : [];
+
+        $versionHashes = [];
+        $rulesetHashes = [];
+        $notes = [];
+        $lockStatus = 'unchecked';
+        $lockDetail = 'No desktop archive inspected.';
+
+        // 1. Check for any explicitly published somtum-hashes.json / checksums JSON asset (informational only —
+        // never auto-merged into version_hashes without binary verification).
+        foreach ($assets as $asset) {
+            $name = strtolower((string) ($asset['name'] ?? ''));
+            $dlUrl = (string) ($asset['browser_download_url'] ?? '');
+            $size = (int) ($asset['size'] ?? 0);
+            if ($dlUrl !== '' && $size > 0 && $size <= 512 * 1024 && (str_contains($name, 'hash') || str_contains($name, 'checksum')) && str_ends_with($name, '.json')) {
+                try {
+                    $j = \Illuminate\Support\Facades\Http::timeout(10)->withHeaders(['User-Agent' => 'somtum-partner-checker/1.0'])->get($dlUrl)->json();
+                    if (is_array($j)) {
+                        $claimedV = static::normalizeVersionHashes($j['version_hashes'] ?? $j['hashes'] ?? []);
+                        $claimedR = static::normalizeSha256Hashes($j['ruleset_hashes'] ?? []);
+                        $notes[] = "Manifest {$asset['name']} claims ".count($claimedV).' version hash(es) and '.count($claimedR).' ruleset hash(es) (only archive-verified hashes are auto-queued).';
+                    }
+                } catch (\Throwable) {
+                }
+            }
+        }
+
+        // 2. Note any 32-hex MD5s in release notes without trusting them blindly.
+        if (preg_match_all('/\b([0-9a-f]{32})\b/i', $body, $m32) && $m32[1] !== []) {
+            $notes[] = 'Release notes mention '.count(array_unique(array_map('strtolower', $m32[1]))).' MD5(s) (not auto-trusted without binary download).';
+        }
+
+        // 3. Download desktop .zip assets (win/linux/mac portable <= 260 MB, up to 3) to independently hash
+        // osu.Game.dll + osu.Game.Rulesets.Osu.dll and check third-party lock references.
+        $zipAssets = [];
+        foreach ($assets as $asset) {
+            $name = strtolower((string) ($asset['name'] ?? ''));
+            $size = (int) ($asset['size'] ?? 0);
+            $dlUrl = (string) ($asset['browser_download_url'] ?? '');
+            if ($dlUrl === '' || !str_ends_with($name, '.zip') || $size <= 1024 || $size > 260 * 1024 * 1024) {
+                continue;
+            }
+            if (str_contains($name, 'linux') || str_contains($name, 'win') || str_contains($name, 'osx') || str_contains($name, 'mac') || str_contains($name, 'portable')) {
+                $zipAssets[] = $asset;
+                if (count($zipAssets) >= 3) {
+                    break;
+                }
+            }
+        }
+
+        if ($zipAssets !== [] && class_exists(\ZipArchive::class)) {
+            foreach ($zipAssets as $chosenZip) {
+                $tmp = tempnam(sys_get_temp_dir(), 'partner_rel_');
+                if (!is_string($tmp)) {
+                    continue;
+                }
+                try {
+                    $dl = \Illuminate\Support\Facades\Http::timeout(45)
+                        ->withHeaders(['User-Agent' => 'somtum-partner-checker/1.0'])
+                        ->sink($tmp)
+                        ->get((string) $chosenZip['browser_download_url']);
+
+                    if ($dl->successful()) {
+                        $zip = new \ZipArchive();
+                        if ($zip->open($tmp) === true) {
+                            $gameBytes = null;
+                            $osuRulesetBytes = null;
+                            for ($i = 0; $i < $zip->numFiles; $i++) {
+                                $entry = (string) $zip->getNameIndex($i);
+                                $base = strtolower(basename($entry));
+                                if ($base === 'osu.game.dll' && $gameBytes === null) {
+                                    $gameBytes = $zip->getFromIndex($i);
+                                } elseif ($base === 'osu.game.rulesets.osu.dll' && $osuRulesetBytes === null) {
+                                    $osuRulesetBytes = $zip->getFromIndex($i);
+                                }
+                                if ($gameBytes !== null && $osuRulesetBytes !== null) {
+                                    break;
+                                }
+                            }
+                            $zip->close();
+
+                            if (is_string($gameBytes) && $gameBytes !== '') {
+                                $md5 = md5($gameBytes);
+                                $versionHashes[] = $md5;
+                                $notes[] = "Verified osu.Game.dll MD5 from {$chosenZip['name']}: {$md5}";
+                            }
+                            if (is_string($osuRulesetBytes) && $osuRulesetBytes !== '') {
+                                $sha = hash('sha256', $osuRulesetBytes);
+                                $rulesetHashes[] = $sha;
+                                $notes[] = "Verified osu.Game.Rulesets.Osu.dll SHA-256 ({$chosenZip['name']}): {$sha}";
+
+                                if ($lockStatus === 'unchecked') {
+                                    $hasAim = str_contains($osuRulesetBytes, 'AimAssistController');
+                                    $hasRelax = str_contains($osuRulesetBytes, 'RelaxController');
+                                    $has3pRef = str_contains($osuRulesetBytes, 'IsThirdPartyServer');
+                                    if (!$hasAim && !$hasRelax) {
+                                        $lockStatus = 'ok';
+                                        $lockDetail = 'No custom AimAssist/Relax controllers present in osu.Game.Rulesets.Osu.dll.';
+                                    } elseif ($has3pRef) {
+                                        $lockStatus = 'ok';
+                                        $lockDetail = 'Found IsThirdPartyServer reference in osu.Game.Rulesets.Osu.dll (spot-check AimAssistController/RelaxController IL on major updates).';
+                                    } else {
+                                        $lockStatus = 'warn';
+                                        $lockDetail = 'WARNING: AimAssistController/RelaxController found in osu.Game.Rulesets.Osu.dll WITHOUT IsThirdPartyServer reference! Inspect manually before approving.';
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        $notes[] = "Could not download {$chosenZip['name']} (HTTP {$dl->status()})";
+                    }
+                } catch (\Throwable $e) {
+                    $notes[] = "Archive check skipped ({$chosenZip['name']}): {$e->getMessage()}";
+                } finally {
+                    @unlink($tmp);
+                }
+            }
+        }
+
+        // 4. Derive Android stand-in MD5 if an APK asset is present and tag looks like a version.
+        foreach ($assets as $asset) {
+            if (str_ends_with(strtolower((string) ($asset['name'] ?? '')), '.apk')) {
+                if (preg_match('/(\d{4}\.\d{3,4}\.\d+)/', $tag, $mv) === 1) {
+                    $androidMd5 = md5($mv[1].'-lazer-Android');
+                    $versionHashes[] = $androidMd5;
+                    $notes[] = "Derived Android stand-in MD5 ({$mv[1]}-lazer-Android): {$androidMd5}";
+                }
+                break;
+            }
+        }
+
+        return [
+            'ok' => true,
+            'repo' => $cleanRepo,
+            'tag' => $tag,
+            'url' => $url,
+            'published_at' => $publishedAt,
+            'version_hashes' => array_values(array_unique($versionHashes)),
+            'ruleset_hashes' => array_values(array_unique($rulesetHashes)),
+            'lock_status' => $lockStatus,
+            'lock_detail' => $lockDetail,
+            'notes' => $notes,
+        ];
     }
 
     /**

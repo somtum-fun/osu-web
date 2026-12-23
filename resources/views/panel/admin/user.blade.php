@@ -78,14 +78,15 @@
                     </div>
                     @php
                         $clientUnlockRow = App\Libraries\TomYumClientUnlock::forUser($target);
-                        $clientUnlockedEffective = App\Libraries\TomYumClientUnlock::isUnlocked($target);
+                        $clientUnlockedEffective = App\Libraries\TomYumClientUnlock::isUnlocked($target, App\Libraries\TomYumClientUnlock::SCOPE_LAZER)
+                            || App\Libraries\TomYumClientUnlock::isUnlocked($target, App\Libraries\TomYumClientUnlock::SCOPE_STABLE);
                     @endphp
                     <div class="tomyum-panel__fact">
                         <span class="tomyum-panel__kicker">Client unlock</span>
                         <span class="tomyum-panel__fact-value">
                             <a href="#client-unlock">
                                 @if ($clientUnlockRow !== null)
-                                    {{ (App\Libraries\TomYumClientUnlock::STATUSES[$clientUnlockRow->status] ?? $clientUnlockRow->status).' ('.$clientUnlockRow->client_name.')' }}
+                                    {{ (App\Libraries\TomYumClientUnlock::STATUSES[$clientUnlockRow->status] ?? $clientUnlockRow->status).' ['.App\Libraries\TomYumClientUnlock::scopeLabel($clientUnlockRow->client_scope ?? 'lazer').': '.$clientUnlockRow->client_name.']' }}
                                 @elseif ($clientUnlockedEffective)
                                     Unlocked (server whitelist)
                                 @else

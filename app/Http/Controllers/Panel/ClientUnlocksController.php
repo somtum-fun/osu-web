@@ -74,6 +74,9 @@ class ClientUnlocksController extends Controller
 
         $note = trim((string) Request::input('staff_note'));
         $clientName = trim((string) Request::input('client_name'));
+        $clientScope = Request::has('client_scope')
+            ? TomYumClientUnlock::normalizeScope(Request::input('client_scope'))
+            : null;
 
         TomYumClientUnlock::setStatus(
             (int) $target->getKey(),
@@ -81,10 +84,12 @@ class ClientUnlocksController extends Controller
             (int) Auth::id(),
             $note === '' ? null : $note,
             $clientName === '' ? null : $clientName,
+            $clientScope,
         );
 
         $label = TomYumClientUnlock::STATUSES[$status];
-        $this->staffLog('user.client_unlock', (int) $target->getKey(), "Set custom-client unlock to {$status} ({$label})".($note !== '' ? ": {$note}" : '.'));
+        $scopeText = $clientScope !== null ? ' ['.TomYumClientUnlock::scopeLabel($clientScope).']' : '';
+        $this->staffLog('user.client_unlock', (int) $target->getKey(), "Set custom-client unlock to {$status} ({$label}){$scopeText}".($note !== '' ? ": {$note}" : '.'));
 
         $redirectTo = Request::input('from') === 'user'
             ? route('panel.admin.users.show', ['user' => $target->getKey()])
@@ -92,7 +97,7 @@ class ClientUnlocksController extends Controller
 
         return redirect($redirectTo)->with('panel_status', [
             'type' => 'success',
-            'message' => "Updated {$target->username}'s client unlock status to {$label}.",
+            'message' => "Updated {$target->username}'s client unlock status to {$label}{$scopeText}.",
             'link' => null,
         ]);
     }
@@ -126,12 +131,89 @@ class ClientUnlocksController extends Controller
             return $this->back('success', "Updated {$slug}.");
         }
 
+        if ($action === 'toggle_guarded_bypass') {
+            $slug = trim((string) Request::input('slug'));
+            foreach ($clients as &$client) {
+                if (($client['slug'] ?? '') === $slug) {
+                    $client['bypass_unlock_when_guarded'] = empty($client['bypass_unlock_when_guarded']);
+                    break;
+                }
+            }
+            unset($client);
+            TomYumClientUnlock::saveApprovedClients($clients);
+            $this->staffLog('site.client_unlocks', null, "Toggled guarded-bypass for partner client {$slug}.");
+
+            return $this->back('success', "Updated guarded bypass setting for {$slug}.");
+        }
+
+        if ($action === 'check_release') {
+            $slug = trim((string) Request::input('slug'));
+            $repo = TomYumClientUnlock::normalizeGithubRepo(Request::input('github_repo'));
+            if ($repo === null) {
+                foreach ($clients as $c) {
+                    if (($c['slug'] ?? '') === $slug && !empty($c['github_repo'])) {
+                        $repo = TomYumClientUnlock::normalizeGithubRepo($c['github_repo']);
+                        break;
+                    }
+                }
+            }
+            if ($repo === null) {
+                return $this->back('error', "Set a GitHub repo (owner/repo) for {$slug} before checking releases.");
+            }
+
+            $result = TomYumClientUnlock::inspectGithubRelease($repo);
+            $result['slug'] = $slug;
+
+            return redirect(route('panel.admin.client-unlocks.index'))
+                ->with('partner_release_preview', $result)
+                ->with('panel_status', [
+                    'type' => $result['ok'] ? 'success' : 'error',
+                    'message' => $result['ok']
+                        ? "Inspected {$repo} {$result['tag']} — found ".count($result['version_hashes']).' version hash(es) and '.count($result['ruleset_hashes']).' ruleset SHA-256(s).'
+                        : ($result['error'] ?? 'Release check failed.'),
+                    'link' => null,
+                ]);
+        }
+
+        if ($action === 'approve_release') {
+            $slug = trim((string) Request::input('slug'));
+            $addVersion = TomYumClientUnlock::normalizeVersionHashes(Request::input('add_version_hashes'));
+            $addRuleset = TomYumClientUnlock::normalizeSha256Hashes(Request::input('add_ruleset_hashes'));
+            $tag = trim((string) Request::input('release_tag'));
+            foreach ($clients as &$client) {
+                if (($client['slug'] ?? '') === $slug) {
+                    $client['version_hashes'] = array_values(array_unique(array_merge(
+                        TomYumClientUnlock::normalizeVersionHashes($client['version_hashes'] ?? []),
+                        $addVersion
+                    )));
+                    $client['ruleset_hashes'] = array_values(array_unique(array_merge(
+                        TomYumClientUnlock::normalizeSha256Hashes($client['ruleset_hashes'] ?? []),
+                        $addRuleset
+                    )));
+                    break;
+                }
+            }
+            unset($client);
+            TomYumClientUnlock::saveApprovedClients($clients);
+            $this->staffLog('site.client_unlocks', null, "Approved release {$tag} for partner client {$slug} (+".count($addVersion).' version hashes, +'.count($addRuleset).' ruleset hashes).');
+
+            return $this->back('success', "Approved {$tag} for {$slug}: added ".count($addVersion).' version hash(es) and '.count($addRuleset).' ruleset hash(es) (kept previous hashes).');
+        }
+
         if ($action === 'update_hashes') {
             $slug = trim((string) Request::input('slug'));
             $hashes = TomYumClientUnlock::normalizeVersionHashes(Request::input('version_hashes'));
+            $rulesetHashes = TomYumClientUnlock::normalizeSha256Hashes(Request::input('ruleset_hashes'));
+            $githubRepo = TomYumClientUnlock::normalizeGithubRepo(Request::input('github_repo'));
             foreach ($clients as &$client) {
                 if (($client['slug'] ?? '') === $slug) {
                     $client['version_hashes'] = $hashes;
+                    if (Request::has('ruleset_hashes')) {
+                        $client['ruleset_hashes'] = $rulesetHashes;
+                    }
+                    if (Request::has('github_repo')) {
+                        $client['github_repo'] = $githubRepo ?? '';
+                    }
                     if (Request::has('note')) {
                         $client['note'] = mb_substr(trim((string) Request::input('note')), 0, 200);
                     }
@@ -140,15 +222,17 @@ class ClientUnlocksController extends Controller
             }
             unset($client);
             TomYumClientUnlock::saveApprovedClients($clients);
-            $this->staffLog('site.client_unlocks', null, "Updated version_hashes for partner client {$slug} (".count($hashes).' hashes).');
+            $this->staffLog('site.client_unlocks', null, "Updated hashes for partner client {$slug} (".count($hashes).' version, '.count($rulesetHashes).' ruleset).');
 
-            return $this->back('success', "Saved ".count($hashes)." version hash(es) for {$slug}.");
+            return $this->back('success', 'Saved '.count($hashes).' version hash(es) and '.count($rulesetHashes)." ruleset hash(es) for {$slug}.");
         }
 
         $name = trim((string) Request::input('name'));
         $slug = strtolower(preg_replace('/[^a-zA-Z0-9_-]/', '', trim((string) Request::input('slug'))) ?? '');
         $note = trim((string) Request::input('note'));
         $hashes = TomYumClientUnlock::normalizeVersionHashes(Request::input('version_hashes'));
+        $rulesetHashes = TomYumClientUnlock::normalizeSha256Hashes(Request::input('ruleset_hashes'));
+        $githubRepo = TomYumClientUnlock::normalizeGithubRepo(Request::input('github_repo'));
         if ($name === '' || $slug === '') {
             return $this->back('error', 'Enter both a client name and a short slug (a-z, 0-9, -, _).');
         }
@@ -163,8 +247,11 @@ class ClientUnlocksController extends Controller
             'name' => mb_substr($name, 0, 64),
             'slug' => mb_substr($slug, 0, 32),
             'enabled' => Request::boolean('enabled', true),
+            'bypass_unlock_when_guarded' => Request::boolean('bypass_unlock_when_guarded', false),
             'note' => mb_substr($note, 0, 200),
             'version_hashes' => $hashes,
+            'ruleset_hashes' => $rulesetHashes,
+            'github_repo' => $githubRepo ?? '',
         ];
         TomYumClientUnlock::saveApprovedClients($clients);
         $this->staffLog('site.client_unlocks', null, "Added partner client {$name} ({$slug}).");

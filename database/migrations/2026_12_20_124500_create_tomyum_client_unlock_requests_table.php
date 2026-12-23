@@ -10,6 +10,12 @@ return new class extends Migration {
     public function up(): void
     {
         if (Schema::hasTable('tomyum_client_unlock_requests')) {
+            if (!Schema::hasColumn('tomyum_client_unlock_requests', 'client_scope')) {
+                Schema::table('tomyum_client_unlock_requests', function (Blueprint $table) {
+                    $table->string('client_scope', 16)->default('lazer')->after('client_name');
+                });
+            }
+
             return;
         }
 
@@ -17,6 +23,7 @@ return new class extends Migration {
             $table->bigIncrements('id');
             $table->unsignedInteger('user_id')->unique();
             $table->string('client_name', 64);
+            $table->string('client_scope', 16)->default('lazer');
             $table->string('status', 24)->default('pending')->index();
             $table->text('reason')->nullable();
             $table->text('staff_note')->nullable();

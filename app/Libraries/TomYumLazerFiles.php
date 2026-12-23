@@ -172,14 +172,17 @@ class TomYumLazerFiles
             return;
         }
 
-        // Unlocked players (or server-whitelisted accounts) running an approved Partner Client release on official modes 0..3.
+        // Approved Partner Client on official modes 0..3: allowed when unlocked (Phase 1) or running verified Partner Guard (Phase 2).
         if (
             TomYumLazerClient::hashesFrom($request) === null
-            && TomYumClientUnlock::isUnlocked($user)
             && !TomYumCustomRulesets::isCustomId($request->input('ruleset_id'))
         ) {
-            $partner = TomYumClientUnlock::matchPartnerClient(is_string($versionHash) ? $versionHash : null);
-            if ($partner !== null) {
+            $cleanVersionHash = is_string($versionHash) ? strtolower(trim($versionHash)) : '';
+            $partner = TomYumClientUnlock::matchPartnerClient($cleanVersionHash !== '' ? $cleanVersionHash : null);
+            if (
+                $partner !== null
+                && (TomYumClientUnlock::isUnlocked($user, TomYumClientUnlock::SCOPE_LAZER) || TomYumLazerClient::isGuardedPartnerVerified($user, $partner, $cleanVersionHash))
+            ) {
                 \Log::info('tomyum lazer files', $context + ['status' => 'partner', 'partner_client' => $partner['slug']]);
 
                 return;

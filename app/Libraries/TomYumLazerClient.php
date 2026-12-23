@@ -126,6 +126,48 @@ class TomYumLazerClient
     }
 
     /**
+     * Option A+ pre-registration machine check for POST /users:
+     * when X-TumThai-Client is present (TumThai), checks TomYum's client_hashes / HWID bans before creating the user row;
+     * when absent (approved Partner Clients like Morasooma, whose HWID is checked via Partner Guard right after login), returns null.
+     */
+    public static function registrationRefusal(Request $request): ?string
+    {
+        $hashes = static::hashesFrom($request);
+        if ($hashes === null) {
+            return null;
+        }
+
+        $key = 'tomyum_lazer_reg_machine:'.md5($hashes);
+        $cached = \Cache::get($key);
+        if ($cached !== null) {
+            return $cached === '' ? null : $cached;
+        }
+
+        try {
+            $response = (new TomYumAdmin())->withTimeout(5)->post('/lazer/machine-check', [
+                'client_hashes' => $hashes,
+            ]);
+        } catch (\Throwable $e) {
+            log_error($e);
+
+            return null;
+        }
+
+        if (!$response->successful()) {
+            log_error(new \Exception("TomYum's lazer pre-registration machine check answered {$response->status()}"));
+
+            return null;
+        }
+
+        $notice = $response->json('allowed') === true
+            ? ''
+            : (presence($response->json('notice')) ?? 'Please contact staff directly to create an account.');
+        \Cache::put($key, $notice, $notice === '' ? static::CACHE_SECONDS : 60);
+
+        return $notice === '' ? null : $notice;
+    }
+
+    /**
      * For a play: aborts when lazer scores need TumThai and this request didn't come from it (unless the player is
      * unlocked for an approved Partner Client on official modes 0..3), or when its machine is refused.
      */
@@ -140,15 +182,52 @@ class TomYumLazerClient
                 static::refuse('Liveplay verification is required on your account before custom-client scores can be submitted. Please open a support ticket on Discord.');
             }
 
-            if (TomYumClientUnlock::isUnlocked($user)) {
+            $versionHash = $request->input('version_hash');
+            $cleanVersionHash = is_string($versionHash) ? strtolower(trim($versionHash)) : '';
+            $partner = TomYumClientUnlock::matchPartnerClient($cleanVersionHash !== '' ? $cleanVersionHash : null);
+
+            if ($partner !== null) {
                 $rulesetId = $request->input('ruleset_id');
                 if (TomYumCustomRulesets::isCustomId($rulesetId)) {
                     static::refuse('Custom ruleset scores can only be submitted from TumThai. Approved Partner Clients support official modes (osu!, taiko, catch, mania).');
                 }
 
-                $versionHash = $request->input('version_hash');
-                if (TomYumClientUnlock::matchPartnerClient(is_string($versionHash) ? $versionHash : null) !== null) {
+                // Phase 2: partner client running signed Somtum Partner Guard + matching guard-measured hashes
+                // can submit official modes without manual Bootloader Unlock when staff enabled bypass_unlock_when_guarded.
+                if (!empty($partner['bypass_unlock_when_guarded'])) {
+                    $guardResult = static::guardedPartnerCheck($user, $partner, $cleanVersionHash);
+                    if ($guardResult['guard'] === 'flagged') {
+                        static::refuse($guardResult['notice'] ?? 'Your client couldn\'t be verified by the anti-cheat. Restart it and try again; if it keeps happening, contact staff.');
+                    }
+                    if ($guardResult['allowed']) {
+                        return;
+                    }
+                }
+
+                // Phase 1 fallback: explicitly unlocked or server-whitelisted player on an approved Partner Client hash.
+                if (TomYumClientUnlock::isUnlocked($user, TomYumClientUnlock::SCOPE_LAZER)) {
                     return;
+                }
+
+                if (static::required()) {
+                    if (!empty($partner['bypass_unlock_when_guarded'])) {
+                        static::refuse(TomYumClientUnlock::selfServiceEnabled()
+                            ? 'Waiting for Somtum anti-cheat verification on '.$partner['name'].'. Wait a few seconds after signing in and retry, or request Custom Client Access at '.url('/home/account/client-unlock').'.'
+                            : 'Waiting for Somtum anti-cheat verification on '.$partner['name'].'. Wait a few seconds after signing in and retry.');
+                    }
+
+                    static::refuse(TomYumClientUnlock::selfServiceEnabled()
+                        ? 'Scores here can only be submitted from TumThai (or an approved Partner Client after unlocking Custom Client Access at '.url('/home/account/client-unlock').').'
+                        : 'Scores here can only be submitted from TumThai (or an approved Partner Client).');
+                }
+
+                return;
+            }
+
+            if (TomYumClientUnlock::isUnlocked($user, TomYumClientUnlock::SCOPE_LAZER)) {
+                $rulesetId = $request->input('ruleset_id');
+                if (TomYumCustomRulesets::isCustomId($rulesetId)) {
+                    static::refuse('Custom ruleset scores can only be submitted from TumThai. Approved Partner Clients support official modes (osu!, taiko, catch, mania).');
                 }
 
                 if (static::required()) {
@@ -159,7 +238,9 @@ class TomYumLazerClient
             }
 
             if (static::required()) {
-                static::refuse('Scores here can only be submitted from TumThai (or an approved Partner Client after unlocking Custom Client Access at '.url('/home/account/client-unlock').').');
+                static::refuse(TomYumClientUnlock::selfServiceEnabled()
+                    ? 'Scores here can only be submitted from TumThai (or an approved Partner Client after unlocking Custom Client Access at '.url('/home/account/client-unlock').').'
+                    : 'Scores here can only be submitted from TumThai (or an approved Partner Client).');
             }
 
             return;
@@ -236,6 +317,122 @@ class TomYumLazerClient
         return $guard === 'flagged'
             ? (presence($response->json('notice')) ?? 'Your osu! client couldn\'t be verified by the anti-cheat. Restart it and try again; if it keeps happening, contact staff.')
             : 'Your client\'s anti-cheat session isn\'t active. Wait a moment after signing in, or reinstall TumThai from '.url('/home/download').' to submit scores.';
+    }
+
+    /**
+     * Checks whether $user has an active verified Partner Guard session matching $partner and $versionHash.
+     * Verifies:
+     *  1) Live LazerGuard level === 'verified' (never 'flagged'/'unverified'/'unknown'),
+     *  2) Guard session's partner slug matches $partner['slug'],
+     *  3) Guard-measured game_md5 (from signed env) matches the submitted $versionHash,
+     *  4) On desktop, if $partner['ruleset_hashes'] is configured, guard-measured osu_r_sha matches one of them.
+     *
+     * @return array{allowed: bool, guard: string, notice: ?string}
+     */
+    public static function guardedPartnerCheck(User $user, array $partner, string $versionHash): array
+    {
+        $slug = strtolower(trim((string) ($partner['slug'] ?? '')));
+        $cleanVersion = strtolower(trim($versionHash));
+        if ($slug === '' || $cleanVersion === '') {
+            return ['allowed' => false, 'guard' => 'unknown', 'notice' => null];
+        }
+
+        $rulesetHashes = TomYumClientUnlock::normalizeSha256Hashes($partner['ruleset_hashes'] ?? []);
+        $cacheKey = 'tomyum_partner_guard:'.$user->getKey().':'.$slug.':'.$cleanVersion.':'.md5(implode(',', $rulesetHashes));
+        if (\Cache::get($cacheKey) === 'verified') {
+            return ['allowed' => true, 'guard' => 'verified', 'notice' => null];
+        }
+
+        try {
+            $response = (new TomYumAdmin())->withTimeout(5)->get('/lazer/guard-check/'.$user->getKey());
+        } catch (\Throwable $e) {
+            log_error($e);
+
+            return ['allowed' => false, 'guard' => 'unknown', 'notice' => null];
+        }
+
+        if (!$response->successful()) {
+            return ['allowed' => false, 'guard' => 'unknown', 'notice' => null];
+        }
+
+        $guard = (string) ($response->json('guard') ?? 'unknown');
+        if ($guard === 'flagged') {
+            return [
+                'allowed' => false,
+                'guard' => 'flagged',
+                'notice' => presence($response->json('notice')) ?? 'Your client couldn\'t be verified by the anti-cheat. Restart it and try again; if it keeps happening, contact staff.',
+            ];
+        }
+
+        if ($guard !== 'verified') {
+            return ['allowed' => false, 'guard' => $guard, 'notice' => null];
+        }
+
+        $sessionPartner = strtolower(trim((string) ($response->json('partner') ?? '')));
+        if ($sessionPartner !== $slug) {
+            \Log::warning('tomyum partner guard slug mismatch', [
+                'user_id' => $user->getKey(),
+                'expected' => $slug,
+                'actual' => $sessionPartner,
+            ]);
+
+            return ['allowed' => false, 'guard' => 'unverified', 'notice' => null];
+        }
+
+        $env = TomYumClientUnlock::parseGuardEnv(is_string($response->json('env')) ? $response->json('env') : null);
+        $measuredGameMd5 = strtolower($env['game_md5'] ?? '');
+        if ($measuredGameMd5 === '' || $measuredGameMd5 !== $cleanVersion) {
+            \Log::warning('tomyum partner guard game_md5 mismatch', [
+                'user_id' => $user->getKey(),
+                'partner' => $slug,
+                'submitted' => $cleanVersion,
+                'measured' => $measuredGameMd5,
+            ]);
+
+            return ['allowed' => false, 'guard' => 'unverified', 'notice' => null];
+        }
+
+        $platform = strtolower((string) ($response->json('platform') ?? ''));
+        $isPackedMobile = in_array($platform, ['android', 'ios'], true);
+        if (!$isPackedMobile && $rulesetHashes !== []) {
+            $measuredRulesetSha = strtolower($env['osu_r_sha'] ?? '');
+            if ($measuredRulesetSha === '' || !in_array($measuredRulesetSha, $rulesetHashes, true)) {
+                \Log::warning('tomyum partner guard ruleset_hash mismatch', [
+                    'user_id' => $user->getKey(),
+                    'partner' => $slug,
+                    'measured' => $measuredRulesetSha,
+                ]);
+
+                return ['allowed' => false, 'guard' => 'unverified', 'notice' => null];
+            }
+        }
+
+        // Record & enforce unified Somtum HWID / client_hashes reported in RAM by Partner Guard (p_path/p_adp/p_uid/p_mid).
+        $partnerHashes = TomYumClientUnlock::partnerClientHashesFromEnv($env);
+        if ($partnerHashes !== null) {
+            $machineRefusal = static::refusal($user, $partnerHashes);
+            if ($machineRefusal !== null) {
+                return [
+                    'allowed' => false,
+                    'guard' => 'flagged',
+                    'notice' => $machineRefusal,
+                ];
+            }
+        }
+
+        \Cache::put($cacheKey, 'verified', static::GUARD_CACHE_SECONDS);
+
+        return ['allowed' => true, 'guard' => 'verified', 'notice' => null];
+    }
+
+    /** Convenience check used by TomYumLazerFiles after assertMayPlay has already populated the 30s cache. */
+    public static function isGuardedPartnerVerified(User $user, array $partner, string $versionHash): bool
+    {
+        if (empty($partner['bypass_unlock_when_guarded'])) {
+            return false;
+        }
+
+        return static::guardedPartnerCheck($user, $partner, $versionHash)['allowed'];
     }
 
     /**
