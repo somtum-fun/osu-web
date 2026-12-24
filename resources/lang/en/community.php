@@ -113,7 +113,7 @@ return [
 
             'customisation' => [
                 'title' => 'Customisation',
-                'description' => "Stand out by uploading a custom cover image, creating a fully customizable 'me!' section, or even change the colour to any of your liking within your user profile.",
+                'description' => "Stand out by uploading a custom profile cover image and picking your own profile accent and chat username colour (your 'me!' profile section is free for everyone after submitting one score!).",
             ],
 
             'beatmap_filters' => [

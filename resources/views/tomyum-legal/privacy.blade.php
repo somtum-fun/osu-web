@@ -5,7 +5,7 @@
 {{-- TomYum: this server's Privacy Policy, as on somtum.fun/docs/privacy-policy. --}}
 @extends('tomyum-legal.layout')
 
-@section('legal-updated', 'Effective Date: 7 June 2026')
+@section('legal-updated', 'Effective Date: 24 December 2026')
 
 @section('legal-body')
 <h2>1. Introduction</h2>
@@ -81,9 +81,15 @@
 
 <h3>2.5 Anti-Cheat System</h3>
 <p>
-    Our anti-cheat system operates entirely on our private servers. We do not inject code
-    into your osu! client, nor do we spy on or violate your privacy. We strive to avoid tracking any personally
-    identifiable data while processing replays for anti-cheat purposes.
+    To keep rankings fair, our anti-cheat operates in two parts: server-side replay analysis (using only the
+    gameplay data described in section 2.4) and a user-mode client anti-cheat module streamed in memory while
+    you are signed in on supported game clients (no anti-cheat DLL file is stored on disk, no kernel driver or
+    background service is installed, and it stops completely when the game closes).
+</p>
+<p>
+    The client module checks only the game process itself (loaded code/modules, memory handles or debuggers
+    attached to the game, synthetic input counts, and one-way hashed device identifiers) and never accesses
+    your personal files, browser data, screen, microphone, or camera.
 </p>
 
 <h2>3. Use of Data</h2>
@@ -110,8 +116,10 @@
 
 <h2>5. Payment Information</h2>
 <p>
-    If you make donations or purchases, we only collect your legal name. We do not have access to your
-    debit/credit card details, as payments are processed securely by third-party payment processors.
+    If you make donations or purchases through fiat payment processors, we only receive basic billing
+    confirmation and never have access to your debit/credit card numbers. For self-custody cryptocurrency
+    donations (such as TON or USDT on the TON Network), we only verify the public on-chain transaction hash,
+    amount, memo/reference, and sender wallet address.
 </p>
 <p>For more details, please refer to the respective payment processor's privacy policy:</p>
 {{-- TomYum: the payment processors (Admin panel > Branding). --}}

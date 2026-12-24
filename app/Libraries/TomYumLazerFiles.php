@@ -178,7 +178,7 @@ class TomYumLazerFiles
             && !TomYumCustomRulesets::isCustomId($request->input('ruleset_id'))
         ) {
             $cleanVersionHash = is_string($versionHash) ? strtolower(trim($versionHash)) : '';
-            $partner = TomYumClientUnlock::matchPartnerClient($cleanVersionHash !== '' ? $cleanVersionHash : null);
+            $partner = TomYumClientUnlock::matchPartnerClient($cleanVersionHash !== '' ? $cleanVersionHash : null, $user);
             if (
                 $partner !== null
                 && (TomYumClientUnlock::isUnlocked($user, TomYumClientUnlock::SCOPE_LAZER) || TomYumLazerClient::isGuardedPartnerVerified($user, $partner, $cleanVersionHash))

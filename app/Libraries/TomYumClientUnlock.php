@@ -621,16 +621,19 @@ class TomYumClientUnlock
     }
 
     /**
-     * Finds the enabled Partner Client matching a score-token request's `version_hash` (osu.Game.dll MD5), or null.
+     * Finds the enabled Partner Client matching a score-token request's `version_hash` (osu.Game.dll MD5),
+     * checking official `version_hashes` first and per-developer/tester unpublished `dev_builds` second when $user is given.
      *
      * @return array{name: string, slug: string, enabled: bool, note: string, version_hashes?: string[]}|null
      */
-    public static function matchPartnerClient(?string $versionHash): ?array
+    public static function matchPartnerClient(?string $versionHash, User|int|null $user = null): ?array
     {
         $clean = strtolower(trim((string) $versionHash));
         if (preg_match('/\A[0-9a-f]{32}\z/', $clean) !== 1) {
             return null;
         }
+
+        $userId = $user instanceof User ? (int) $user->getKey() : (is_int($user) ? $user : 0);
 
         foreach (static::approvedClients() as $client) {
             if (empty($client['enabled'])) {
@@ -638,11 +641,537 @@ class TomYumClientUnlock
             }
             $hashes = static::normalizeVersionHashes($client['version_hashes'] ?? []);
             if (in_array($clean, $hashes, true)) {
-                return $client;
+                return $client + ['matched_via' => 'release'];
+            }
+
+            foreach ((array) ($client['dev_builds'] ?? []) as $dev) {
+                if (!is_array($dev)) {
+                    continue;
+                }
+                $devVh = strtolower(trim((string) ($dev['version_hash'] ?? '')));
+                if ($devVh === '' || $devVh !== $clean) {
+                    continue;
+                }
+                $allowedIds = array_values(array_filter(array_map('intval', (array) ($dev['allowed_user_ids'] ?? [])), fn ($id) => $id > 0));
+                if ($allowedIds !== [] && ($userId <= 0 || !in_array($userId, $allowedIds, true))) {
+                    continue;
+                }
+
+                $matched = $client;
+                $matched['matched_via'] = 'dev_build';
+                $matched['dev_build_label'] = (string) ($dev['label'] ?? 'dev build');
+                $devRh = strtolower(trim((string) ($dev['ruleset_hash'] ?? '')));
+                if (preg_match('/\A[0-9a-f]{64}\z/', $devRh) === 1) {
+                    $matched['ruleset_hashes'] = [$devRh];
+                }
+
+                return $matched;
+            }
+        }
+
+        // Trusted partner developers (`trusted_dev_user_ids`): allow guardedPartnerCheck to verify and auto-whitelist
+        // their unpublished dev build on the fly (scoped strictly to their user_id) once Partner Guard reports 0x0 verified.
+        if ($userId > 0) {
+            foreach (static::approvedClients() as $client) {
+                if (empty($client['enabled'])) {
+                    continue;
+                }
+                $trustedDevs = array_values(array_filter(array_map('intval', (array) ($client['trusted_dev_user_ids'] ?? [])), fn ($id) => $id > 0));
+                if (in_array($userId, $trustedDevs, true)) {
+                    $matched = $client;
+                    $matched['matched_via'] = 'trusted_dev';
+                    $matched['ruleset_hashes'] = [];
+
+                    return $matched;
+                }
             }
         }
 
         return null;
+    }
+
+    /**
+     * Automatically persists a Partner Guard-verified unpublished build into `dev_builds` scoped strictly to `$userId`
+     * when `$userId` is listed in the partner client's `trusted_dev_user_ids`.
+     */
+    public static function recordAutoWhitelistedDevBuild(string $slug, int $userId, string $versionHash, string $rulesetHash = '', ?string $clientLabel = null): bool
+    {
+        $cleanSlug = strtolower(trim($slug));
+        $cleanVh = strtolower(trim($versionHash));
+        $cleanRh = strtolower(trim($rulesetHash));
+
+        if (
+            $cleanSlug === ''
+            || $userId <= 0
+            || preg_match('/\A[0-9a-f]{32}\z/', $cleanVh) !== 1
+            || ($cleanRh !== '' && preg_match('/\A[0-9a-f]{64}\z/', $cleanRh) !== 1)
+        ) {
+            return false;
+        }
+
+        $clients = static::approvedClients();
+        $saved = false;
+
+        foreach ($clients as &$client) {
+            if (strtolower((string) ($client['slug'] ?? '')) !== $cleanSlug || empty($client['enabled'])) {
+                continue;
+            }
+
+            $trustedDevs = array_values(array_filter(array_map('intval', (array) ($client['trusted_dev_user_ids'] ?? [])), fn ($id) => $id > 0));
+            if (!in_array($userId, $trustedDevs, true)) {
+                return false;
+            }
+
+            $globalV = static::normalizeVersionHashes($client['version_hashes'] ?? []);
+            $globalR = static::normalizeSha256Hashes($client['ruleset_hashes'] ?? []);
+            if (in_array($cleanVh, $globalV, true) && ($globalR === [] || $cleanRh === '' || in_array($cleanRh, $globalR, true))) {
+                return false;
+            }
+
+            $devBuilds = is_array($client['dev_builds'] ?? null) ? $client['dev_builds'] : [];
+            foreach ($devBuilds as &$existing) {
+                if (!is_array($existing) || strtolower((string) ($existing['version_hash'] ?? '')) !== $cleanVh) {
+                    continue;
+                }
+                $existingRh = strtolower(trim((string) ($existing['ruleset_hash'] ?? '')));
+                if ($existingRh !== '' && $cleanRh !== '' && $existingRh !== $cleanRh) {
+                    continue;
+                }
+                $allowed = array_values(array_filter(array_map('intval', (array) ($existing['allowed_user_ids'] ?? [])), fn ($id) => $id > 0));
+                if ($allowed === [] || in_array($userId, $allowed, true)) {
+                    return false;
+                }
+                $allowed[] = $userId;
+                $existing['allowed_user_ids'] = array_values(array_unique($allowed));
+                $client['dev_builds'] = $devBuilds;
+                $saved = true;
+                break 2;
+            }
+            unset($existing);
+
+            $cleanLabel = trim((string) ($clientLabel ?? ''));
+            $label = $cleanLabel !== ''
+                ? mb_substr("Auto-whitelisted ({$cleanLabel})", 0, 80)
+                : "Auto-whitelisted (user #{$userId})";
+
+            $devBuilds[] = [
+                'label' => $label,
+                'version_hash' => $cleanVh,
+                'ruleset_hash' => $cleanRh,
+                'allowed_user_ids' => [$userId],
+                'auto_whitelisted' => true,
+                'added_at' => Carbon::now()->toIso8601String(),
+            ];
+
+            // Cap auto-whitelisted history at 25 entries per partner while keeping all manually added entries intact.
+            $manual = [];
+            $auto = [];
+            foreach ($devBuilds as $entry) {
+                if (!empty($entry['auto_whitelisted'])) {
+                    $auto[] = $entry;
+                } else {
+                    $manual[] = $entry;
+                }
+            }
+            if (count($auto) > 25) {
+                $auto = array_slice($auto, -25);
+            }
+            $client['dev_builds'] = array_merge($manual, $auto);
+            $saved = true;
+            break;
+        }
+        unset($client);
+
+        if ($saved) {
+            static::saveApprovedClients($clients);
+            \Log::info('tomyum partner dev build auto-whitelisted', [
+                'slug' => $cleanSlug,
+                'user_id' => $userId,
+                'version_hash' => $cleanVh,
+                'ruleset_hash' => $cleanRh,
+            ]);
+        }
+
+        return $saved;
+    }
+
+    /**
+     * Resolves comma/space-separated usernames or numeric user IDs into deduplicated positive integer user IDs.
+     *
+     * @return int[]
+     */
+    public static function resolveUserTargets(mixed $raw): array
+    {
+        if (is_array($raw)) {
+            $raw = implode(',', $raw);
+        }
+        if (!is_string($raw) || trim($raw) === '') {
+            return [];
+        }
+
+        $ids = [];
+        foreach (preg_split('/[,;\n]+/', $raw) ?: [] as $token) {
+            $token = trim($token);
+            if ($token === '') {
+                continue;
+            }
+            if (ctype_digit($token)) {
+                $uid = (int) $token;
+                if ($uid > 0 && User::whereKey($uid)->exists()) {
+                    $ids[] = $uid;
+                }
+                continue;
+            }
+            $found = User::whereRaw('LOWER(username) = ?', [mb_strtolower($token)])->value('user_id');
+            if ($found !== null && (int) $found > 0) {
+                $ids[] = (int) $found;
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * Inspects an uploaded local private build archive (.zip / *-full.nupkg) or direct osu.Game.dll (+ osu.Game.Rulesets.Osu.dll)
+     * before any GitHub release exists, verifying third-party lock references identically to inspectGithubRelease().
+     *
+     * @param array<int, \Illuminate\Http\UploadedFile|null> $uploadedFiles
+     * @return array{ok: bool, error?: string, tag: string, version_hashes: string[], ruleset_hashes: string[], lock_status: string, lock_detail: string, notes: string[]}
+     */
+    public static function inspectUploadedBuild(array $uploadedFiles, string $label = 'private-build'): array
+    {
+        $versionHashes = [];
+        $rulesetHashes = [];
+        $notes = [];
+        $lockStatus = 'unchecked';
+        $lockDetail = 'No osu.Game.Rulesets.Osu.dll inspected.';
+
+        $checkRulesetLock = function (string $osuRulesetBytes, string $sourceName) use (&$rulesetHashes, &$notes, &$lockStatus, &$lockDetail): void {
+            if ($osuRulesetBytes === '') {
+                return;
+            }
+            $sha = hash('sha256', $osuRulesetBytes);
+            $rulesetHashes[] = $sha;
+            $notes[] = "Verified osu.Game.Rulesets.Osu.dll SHA-256 ({$sourceName}): {$sha}";
+
+            $hasAim = str_contains($osuRulesetBytes, 'AimAssistController');
+            $hasRelax = str_contains($osuRulesetBytes, 'RelaxController');
+            $has3pRef = str_contains($osuRulesetBytes, 'IsThirdPartyServer');
+            if (!$hasAim && !$hasRelax) {
+                if ($lockStatus !== 'warn') {
+                    $lockStatus = 'ok';
+                    $lockDetail = 'No custom AimAssist/Relax controllers present in osu.Game.Rulesets.Osu.dll.';
+                }
+            } elseif ($has3pRef) {
+                if ($lockStatus !== 'warn') {
+                    $lockStatus = 'ok';
+                    $lockDetail = 'Found IsThirdPartyServer reference in osu.Game.Rulesets.Osu.dll.';
+                }
+            } else {
+                $lockStatus = 'warn';
+                $lockDetail = 'WARNING: AimAssistController/RelaxController found WITHOUT IsThirdPartyServer reference!';
+            }
+        };
+
+        foreach ($uploadedFiles as $file) {
+            if ($file === null || !$file->isValid()) {
+                continue;
+            }
+            $origName = (string) $file->getClientOriginalName();
+            $lowerName = strtolower($origName);
+            $realPath = $file->getRealPath();
+            if (!is_string($realPath) || $realPath === '' || !is_file($realPath)) {
+                continue;
+            }
+
+            if ($lowerName === 'osu.game.dll') {
+                $bytes = @file_get_contents($realPath);
+                if (is_string($bytes) && $bytes !== '') {
+                    $md5 = md5($bytes);
+                    $versionHashes[] = $md5;
+                    $notes[] = "Verified uploaded osu.Game.dll MD5: {$md5}";
+                }
+            } elseif ($lowerName === 'osu.game.rulesets.osu.dll') {
+                $bytes = @file_get_contents($realPath);
+                if (is_string($bytes) && $bytes !== '') {
+                    $checkRulesetLock($bytes, $origName);
+                }
+            } elseif ((str_ends_with($lowerName, '.zip') || str_ends_with($lowerName, '.nupkg')) && class_exists(\ZipArchive::class)) {
+                $zip = new \ZipArchive();
+                if ($zip->open($realPath) === true) {
+                    $gameBytes = null;
+                    $osuRulesetBytes = null;
+                    for ($i = 0; $i < $zip->numFiles; $i++) {
+                        $entry = (string) $zip->getNameIndex($i);
+                        $base = strtolower(basename($entry));
+                        if ($base === 'osu.game.dll' && $gameBytes === null) {
+                            $gameBytes = $zip->getFromIndex($i);
+                        } elseif ($base === 'osu.game.rulesets.osu.dll' && $osuRulesetBytes === null) {
+                            $osuRulesetBytes = $zip->getFromIndex($i);
+                        }
+                        if ($gameBytes !== null && $osuRulesetBytes !== null) {
+                            break;
+                        }
+                    }
+                    $zip->close();
+
+                    if (is_string($gameBytes) && $gameBytes !== '') {
+                        $md5 = md5($gameBytes);
+                        $versionHashes[] = $md5;
+                        $notes[] = "Verified osu.Game.dll MD5 from {$origName}: {$md5}";
+                    }
+                    if (is_string($osuRulesetBytes) && $osuRulesetBytes !== '') {
+                        $checkRulesetLock($osuRulesetBytes, $origName);
+                    }
+                } else {
+                    $notes[] = "Could not open {$origName} as a ZIP/nupkg archive.";
+                }
+            } else {
+                $notes[] = "Skipped unrecognized file {$origName} (upload a .zip, *-full.nupkg, osu.Game.dll, or osu.Game.Rulesets.Osu.dll).";
+            }
+        }
+
+        $versionHashes = array_values(array_unique($versionHashes));
+        $rulesetHashes = array_values(array_unique($rulesetHashes));
+        if ($versionHashes === [] && $rulesetHashes === []) {
+            return [
+                'ok' => false,
+                'error' => 'No osu.Game.dll or osu.Game.Rulesets.Osu.dll found in the uploaded file(s).',
+                'tag' => $label,
+                'version_hashes' => [],
+                'ruleset_hashes' => [],
+                'lock_status' => 'unknown',
+                'lock_detail' => '',
+                'notes' => $notes,
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'repo' => 'local upload',
+            'tag' => $label !== '' ? $label : 'private-build',
+            'url' => '#',
+            'published_at' => Carbon::now()->toIso8601String(),
+            'version_hashes' => $versionHashes,
+            'ruleset_hashes' => $rulesetHashes,
+            'lock_status' => $lockStatus,
+            'lock_detail' => $lockDetail,
+            'notes' => $notes,
+        ];
+    }
+
+    /**
+     * Fetches recent live/cached Partner Guard sessions from TomYum (`GET /_admin/lazer/partner-sessions`)
+     * so staff can see unpublished partner dev builds (such as a Morasooma dev testing PR #10) and whitelist them in 1 click.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function recentPartnerSessions(int $limit = 25): array
+    {
+        try {
+            $resp = (new TomYumAdmin())->withTimeout(4)->get('/lazer/partner-sessions', ['limit' => $limit]);
+            if (!$resp->successful()) {
+                return [];
+            }
+            $rawSessions = $resp->json('sessions');
+            if (!is_array($rawSessions)) {
+                return [];
+            }
+        } catch (\Throwable) {
+            return [];
+        }
+
+        $clientsBySlug = [];
+        foreach (static::approvedClients() as $c) {
+            $s = strtolower(trim((string) ($c['slug'] ?? '')));
+            if ($s !== '') {
+                $clientsBySlug[$s] = $c;
+            }
+        }
+
+        $out = [];
+        foreach ($rawSessions as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $env = static::parseGuardEnv(is_string($row['env'] ?? null) ? $row['env'] : null);
+            $partnerSlug = strtolower(trim((string) ($row['partner'] ?? ($env['partner'] ?? ''))));
+            $gameMd5 = strtolower(trim((string) ($env['game_md5'] ?? '')));
+            $osuRSha = strtolower(trim((string) ($env['osu_r_sha'] ?? '')));
+            $uid = (int) ($row['user_id'] ?? 0);
+
+            $whitelistState = 'unwhitelisted';
+            if ($partnerSlug !== '' && isset($clientsBySlug[$partnerSlug]) && preg_match('/\A[0-9a-f]{32}\z/', $gameMd5) === 1) {
+                $partner = $clientsBySlug[$partnerSlug];
+                $platformLower = strtolower(trim((string) ($row['platform'] ?? '')));
+                $isPackedMobile = in_array($platformLower, ['android', 'ios'], true);
+                if (
+                    ($row['guard'] ?? '') === 'verified'
+                    && (int) ($row['findings'] ?? 0) === 0
+                    && $uid > 0
+                    && ($isPackedMobile || preg_match('/\A[0-9a-f]{64}\z/', $osuRSha) === 1)
+                ) {
+                    $trustedDevs = array_map('intval', (array) ($partner['trusted_dev_user_ids'] ?? []));
+                    if (in_array($uid, $trustedDevs, true) && static::recordAutoWhitelistedDevBuild($partnerSlug, $uid, $gameMd5, $isPackedMobile ? '' : $osuRSha, (string) ($env['client'] ?? ''))) {
+                        foreach (static::approvedClients() as $reloaded) {
+                            $rs = strtolower(trim((string) ($reloaded['slug'] ?? '')));
+                            if ($rs !== '') {
+                                $clientsBySlug[$rs] = $reloaded;
+                            }
+                        }
+                        $partner = $clientsBySlug[$partnerSlug] ?? $partner;
+                    }
+                }
+                $globalV = static::normalizeVersionHashes($partner['version_hashes'] ?? []);
+                $globalR = static::normalizeSha256Hashes($partner['ruleset_hashes'] ?? []);
+                $rulesetOk = $globalR === [] || $osuRSha === '' || in_array($osuRSha, $globalR, true);
+                if (in_array($gameMd5, $globalV, true) && $rulesetOk) {
+                    $whitelistState = 'global';
+                } else {
+                    foreach ((array) ($partner['dev_builds'] ?? []) as $dev) {
+                        if (!is_array($dev) || strtolower((string) ($dev['version_hash'] ?? '')) !== $gameMd5) {
+                            continue;
+                        }
+                        $devRh = strtolower(trim((string) ($dev['ruleset_hash'] ?? '')));
+                        if ($devRh !== '' && $osuRSha !== '' && $devRh !== $osuRSha) {
+                            continue;
+                        }
+                        $allowed = array_map('intval', (array) ($dev['allowed_user_ids'] ?? []));
+                        if ($allowed === [] || in_array($uid, $allowed, true)) {
+                            $whitelistState = 'dev';
+                            break;
+                        }
+                    }
+                }
+            }
+
+            $out[] = [
+                'user_id' => $uid,
+                'username' => (string) ($row['username'] ?? ('User #'.$uid)),
+                'partner' => $partnerSlug !== '' ? $partnerSlug : 'unknown',
+                'client_label' => (string) ($env['client'] ?? $partnerSlug),
+                'platform' => (string) ($row['platform'] ?? 'unknown'),
+                'guard' => (string) ($row['guard'] ?? 'unknown'),
+                'build_id' => (string) ($row['build_id'] ?? ''),
+                'findings' => (int) ($row['findings'] ?? 0),
+                'game_md5' => $gameMd5,
+                'osu_r_sha' => $osuRSha,
+                'last_report_at' => (string) ($row['last_report_at'] ?? ($row['started_at'] ?? '')),
+                'ended' => !empty($row['ended']),
+                'lapsed' => !empty($row['lapsed']),
+                'whitelist_state' => $whitelistState,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Checks configured GitHub repositories for partner clients with `track_releases` enabled.
+     * When `auto_approve_releases` is enabled and the release passes third-party lock verification (`lock_status === 'ok'`),
+     * automatically appends the verified archive hashes; otherwise records `pending_release` for 1-click admin approval.
+     *
+     * @return array<int, string> Summary log lines.
+     */
+    public static function syncTrackedReleases(bool $forceInspect = false): array
+    {
+        // Also sweep any online trusted partner developers (`trusted_dev_user_ids`) so their verified sessions
+        // are auto-whitelisted even before their first score submission.
+        static::recentPartnerSessions(50);
+
+        $clients = static::approvedClients();
+        if ($clients === []) {
+            return [];
+        }
+
+        $changed = false;
+        $logs = [];
+        $nowIso = Carbon::now()->toIso8601String();
+
+        foreach ($clients as &$client) {
+            if (empty($client['enabled']) || empty($client['track_releases'])) {
+                continue;
+            }
+            $repo = static::normalizeGithubRepo($client['github_repo'] ?? null);
+            if ($repo === null) {
+                continue;
+            }
+
+            try {
+                $headResp = \Illuminate\Support\Facades\Http::timeout(15)
+                    ->withHeaders([
+                        'Accept' => 'application/vnd.github+json',
+                        'User-Agent' => 'somtum-partner-checker/1.0',
+                    ])
+                    ->get("https://api.github.com/repos/{$repo}/releases/latest");
+
+                $client['last_checked_at'] = $nowIso;
+                $changed = true;
+
+                if (!$headResp->successful() || !is_array($relMeta = $headResp->json())) {
+                    $logs[] = "{$client['slug']} ({$repo}): GitHub HTTP {$headResp->status()}";
+                    continue;
+                }
+
+                $latestTag = trim((string) ($relMeta['tag_name'] ?? ''));
+                if ($latestTag === '') {
+                    continue;
+                }
+
+                $lastApproved = (string) ($client['last_approved_tag'] ?? '');
+                $pendingTag = (string) (($client['pending_release']['tag'] ?? '') ?: '');
+                if (!$forceInspect && ($latestTag === $lastApproved || $latestTag === $pendingTag)) {
+                    $logs[] = "{$client['slug']} ({$repo}): up to date ({$latestTag})";
+                    continue;
+                }
+
+                $inspected = static::inspectGithubRelease($repo);
+                if (empty($inspected['ok'])) {
+                    $logs[] = "{$client['slug']} ({$repo} {$latestTag}): inspect failed";
+                    continue;
+                }
+
+                $newV = static::normalizeVersionHashes($inspected['version_hashes'] ?? []);
+                $newR = static::normalizeSha256Hashes($inspected['ruleset_hashes'] ?? []);
+
+                if (!empty($client['auto_approve_releases']) && ($inspected['lock_status'] ?? '') === 'ok' && $newV !== []) {
+                    $client['version_hashes'] = array_values(array_unique(array_merge(
+                        static::normalizeVersionHashes($client['version_hashes'] ?? []),
+                        $newV
+                    )));
+                    $client['ruleset_hashes'] = array_values(array_unique(array_merge(
+                        static::normalizeSha256Hashes($client['ruleset_hashes'] ?? []),
+                        $newR
+                    )));
+                    $client['last_approved_tag'] = $latestTag;
+                    unset($client['pending_release']);
+                    $msg = "Auto-approved {$repo} {$latestTag} for {$client['slug']} (+".count($newV).' version, +'.count($newR).' ruleset hashes).';
+                    \Log::info('tomyum partner release auto-approved', ['slug' => $client['slug'], 'repo' => $repo, 'tag' => $latestTag]);
+                    $logs[] = $msg;
+                } else {
+                    $client['pending_release'] = [
+                        'repo' => $repo,
+                        'tag' => $latestTag,
+                        'url' => (string) ($inspected['url'] ?? ''),
+                        'version_hashes' => $newV,
+                        'ruleset_hashes' => $newR,
+                        'lock_status' => (string) ($inspected['lock_status'] ?? 'unknown'),
+                        'lock_detail' => (string) ($inspected['lock_detail'] ?? ''),
+                        'detected_at' => $nowIso,
+                    ];
+                    $logs[] = "Queued {$repo} {$latestTag} for {$client['slug']} review (lock={$inspected['lock_status']}).";
+                }
+            } catch (\Throwable $e) {
+                $logs[] = "{$client['slug']} ({$repo}): {$e->getMessage()}";
+            }
+        }
+        unset($client);
+
+        if ($changed) {
+            static::saveApprovedClients($clients);
+        }
+
+        return $logs;
     }
 
     /**

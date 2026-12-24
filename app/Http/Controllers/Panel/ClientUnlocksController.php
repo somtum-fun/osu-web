@@ -34,12 +34,34 @@ class ClientUnlocksController extends Controller
         }
 
         $listing = TomYumClientUnlock::listForAdmin($filter);
+        $partnerSessions = TomYumClientUnlock::recentPartnerSessions();
+        $approvedClients = TomYumClientUnlock::approvedClients();
+        $devUserIds = [];
+        foreach ($approvedClients as $c) {
+            foreach ((array) ($c['trusted_dev_user_ids'] ?? []) as $uid) {
+                if ((int) $uid > 0) {
+                    $devUserIds[] = (int) $uid;
+                }
+            }
+            foreach ((array) ($c['dev_builds'] ?? []) as $dev) {
+                foreach ((array) ($dev['allowed_user_ids'] ?? []) as $uid) {
+                    if ((int) $uid > 0) {
+                        $devUserIds[] = (int) $uid;
+                    }
+                }
+            }
+        }
+        $devUsernames = $devUserIds !== []
+            ? User::whereIn('user_id', array_values(array_unique($devUserIds)))->pluck('username', 'user_id')->all()
+            : [];
 
         return ext_view('panel.admin.client_unlocks', [
             'filter' => $filter,
             'counts' => $listing['counts'],
             'rows' => $listing['rows'],
-            'approvedClients' => TomYumClientUnlock::approvedClients(),
+            'approvedClients' => $approvedClients,
+            'partnerSessions' => $partnerSessions,
+            'devUsernames' => $devUsernames,
         ]);
     }
 
@@ -146,6 +168,146 @@ class ClientUnlocksController extends Controller
             return $this->back('success', "Updated guarded bypass setting for {$slug}.");
         }
 
+        if ($action === 'toggle_track_releases' || $action === 'toggle_auto_approve') {
+            $slug = trim((string) Request::input('slug'));
+            $field = $action === 'toggle_track_releases' ? 'track_releases' : 'auto_approve_releases';
+            foreach ($clients as &$client) {
+                if (($client['slug'] ?? '') === $slug) {
+                    $client[$field] = empty($client[$field]);
+                    if ($field === 'auto_approve_releases' && !empty($client[$field])) {
+                        $client['track_releases'] = true;
+                    }
+                    break;
+                }
+            }
+            unset($client);
+            TomYumClientUnlock::saveApprovedClients($clients);
+            $this->staffLog('site.client_unlocks', null, "Toggled {$field} for partner client {$slug}.");
+
+            return $this->back('success', "Updated GitHub release tracking setting for {$slug}.");
+        }
+
+        if ($action === 'inspect_upload') {
+            $slug = trim((string) Request::input('slug'));
+            $label = mb_substr(trim((string) Request::input('build_label', 'private-build')), 0, 80);
+            $allowedTargets = trim((string) Request::input('allowed_users', ''));
+            $files = Request::file('build_files');
+            $fileList = is_array($files) ? $files : ($files !== null ? [$files] : []);
+            $result = TomYumClientUnlock::inspectUploadedBuild($fileList, $label);
+            $result['slug'] = $slug;
+            $result['allowed_users'] = $allowedTargets;
+
+            return redirect(route('panel.admin.client-unlocks.index'))
+                ->with('partner_release_preview', $result)
+                ->with('panel_status', [
+                    'type' => $result['ok'] ? 'success' : 'error',
+                    'message' => $result['ok']
+                        ? "Inspected uploaded private build ({$result['tag']}): ".count($result['version_hashes']).' version hash(es), '.count($result['ruleset_hashes']).' ruleset SHA-256(s).'
+                        : ($result['error'] ?? 'Private build inspection failed.'),
+                    'link' => null,
+                ]);
+        }
+
+        if ($action === 'update_trusted_devs') {
+            $slug = trim((string) Request::input('slug'));
+            $rawUsers = trim((string) Request::input('trusted_devs', ''));
+            $trustedIds = TomYumClientUnlock::resolveUserTargets($rawUsers);
+
+            if ($rawUsers !== '' && $trustedIds === []) {
+                return $this->back('error', "Could not find any player matching '{$rawUsers}'.");
+            }
+
+            $found = false;
+            foreach ($clients as &$client) {
+                if (($client['slug'] ?? '') === $slug) {
+                    $client['trusted_dev_user_ids'] = $trustedIds;
+                    $found = true;
+                    break;
+                }
+            }
+            unset($client);
+
+            if (!$found) {
+                return $this->back('error', "Partner client '{$slug}' not found.");
+            }
+
+            TomYumClientUnlock::saveApprovedClients($clients);
+            $summary = $trustedIds === [] ? 'none (disabled)' : 'user ID(s) '.implode(', ', $trustedIds);
+            $this->staffLog('site.client_unlocks', null, "Updated trusted auto-whitelist developer accounts on {$slug} to {$summary}.");
+
+            return $this->back('success', $trustedIds === []
+                ? "Disabled automatic dev-build whitelisting on {$slug}."
+                : "Updated trusted auto-whitelist developer accounts on {$slug} ({$summary}).");
+        }
+
+        if ($action === 'add_dev_build') {
+            $slug = trim((string) Request::input('slug'));
+            $vHashes = TomYumClientUnlock::normalizeVersionHashes(Request::input('version_hash'));
+            $rHashes = TomYumClientUnlock::normalizeSha256Hashes(Request::input('ruleset_hash'));
+            $label = mb_substr(trim((string) Request::input('label', 'Private dev build')), 0, 80);
+            $rawUsers = trim((string) Request::input('allowed_users', ''));
+            $allowedIds = TomYumClientUnlock::resolveUserTargets($rawUsers);
+
+            if ($vHashes === []) {
+                return $this->back('error', 'Enter a valid 32-hex osu.Game.dll MD5 version_hash for the private build.');
+            }
+            if ($rawUsers !== '' && $allowedIds === []) {
+                return $this->back('error', "Could not find any player matching '{$rawUsers}'.");
+            }
+
+            $addedCount = 0;
+            foreach ($clients as &$client) {
+                if (($client['slug'] ?? '') !== $slug) {
+                    continue;
+                }
+                $devBuilds = is_array($client['dev_builds'] ?? null) ? $client['dev_builds'] : [];
+                $rHash = $rHashes[0] ?? '';
+                foreach ($vHashes as $vh) {
+                    $devBuilds = array_values(array_filter($devBuilds, fn ($d) => strtolower((string) ($d['version_hash'] ?? '')) !== $vh));
+                    $devBuilds[] = [
+                        'label' => $label !== '' ? $label : 'Private dev build',
+                        'version_hash' => $vh,
+                        'ruleset_hash' => $rHash,
+                        'allowed_user_ids' => $allowedIds,
+                        'added_at' => \Carbon\Carbon::now()->toIso8601String(),
+                    ];
+                    $addedCount++;
+                }
+                $client['dev_builds'] = $devBuilds;
+                break;
+            }
+            unset($client);
+
+            if ($addedCount === 0) {
+                return $this->back('error', "Partner client '{$slug}' not found.");
+            }
+
+            TomYumClientUnlock::saveApprovedClients($clients);
+            $scopeMsg = $allowedIds === [] ? 'all users' : 'user ID(s) '.implode(', ', $allowedIds);
+            $this->staffLog('site.client_unlocks', null, "Added {$addedCount} private dev build hash(es) ({$label}) to {$slug} for {$scopeMsg}.");
+
+            return $this->back('success', "Whitelisted private build '{$label}' on {$slug} for {$scopeMsg}.");
+        }
+
+        if ($action === 'remove_dev_build') {
+            $slug = trim((string) Request::input('slug'));
+            $vh = strtolower(trim((string) Request::input('version_hash')));
+            foreach ($clients as &$client) {
+                if (($client['slug'] ?? '') === $slug) {
+                    $client['dev_builds'] = array_values(array_filter(
+                        (array) ($client['dev_builds'] ?? []),
+                        fn ($d) => strtolower((string) ($d['version_hash'] ?? '')) !== $vh
+                    ));
+                    break;
+                }
+            }
+            unset($client);
+            TomYumClientUnlock::saveApprovedClients($clients);
+            $this->staffLog('site.client_unlocks', null, "Removed private dev build {$vh} from {$slug}.");
+
+            return $this->back('success', "Removed private build {$vh} from {$slug}.");
+        }
+
         if ($action === 'check_release') {
             $slug = trim((string) Request::input('slug'));
             $repo = TomYumClientUnlock::normalizeGithubRepo(Request::input('github_repo'));
@@ -190,6 +352,12 @@ class ClientUnlocksController extends Controller
                         TomYumClientUnlock::normalizeSha256Hashes($client['ruleset_hashes'] ?? []),
                         $addRuleset
                     )));
+                    if ($tag !== '') {
+                        $client['last_approved_tag'] = $tag;
+                    }
+                    if (($client['pending_release']['tag'] ?? null) === $tag) {
+                        unset($client['pending_release']);
+                    }
                     break;
                 }
             }

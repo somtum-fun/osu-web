@@ -185,7 +185,7 @@ class TomYumScoreProvenance
                 $versionHash = bin2hex($build->hash);
             }
 
-            $partner = TomYumClientUnlock::matchPartnerClient($versionHash);
+            $partner = TomYumClientUnlock::matchPartnerClient($versionHash, $userId);
             [$clientFamily, $clientVersion] = static::classifyLazerClient($build, $partner, $clientHashes !== null);
 
             $guardSnap = static::fetchLazerGuardSnapshot($userId, $clientHashes);

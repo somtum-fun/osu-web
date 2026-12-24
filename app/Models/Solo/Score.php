@@ -170,6 +170,25 @@ class Score extends Model implements CommentableInterface, Traits\ReportableInte
         return true;
     }
 
+    /**
+     * TomYum: whether every companion mod alongside RX/AP is ranked for $rulesetId (using tomyum_ranked_mods
+     * and TomYumRankedModSettings, matching LazerRelaxImport on TomYum).
+     */
+    public static function relaxCompanionModsRanked(int $rulesetId, array $mods): bool
+    {
+        if (\App\Libraries\TomYumRankedModSettings::hasUnrankedRelaxSettings($mods)) {
+            return false;
+        }
+
+        $withoutVariant = array_values(array_filter($mods, function ($mod) use ($rulesetId) {
+            $acronym = strtoupper((string) (((array) $mod)['acronym'] ?? ''));
+
+            return $acronym !== 'RX' && !($rulesetId === 0 && $acronym === 'AP');
+        }));
+
+        return static::allModsRanked($rulesetId, $withoutVariant);
+    }
+
     public static function extractParams(array $rawParams, ScoreToken|MultiplayerScoreLink $scoreToken): array
     {
         $params = get_params($rawParams, null, [

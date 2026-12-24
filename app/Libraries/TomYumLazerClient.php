@@ -184,7 +184,7 @@ class TomYumLazerClient
 
             $versionHash = $request->input('version_hash');
             $cleanVersionHash = is_string($versionHash) ? strtolower(trim($versionHash)) : '';
-            $partner = TomYumClientUnlock::matchPartnerClient($cleanVersionHash !== '' ? $cleanVersionHash : null);
+            $partner = TomYumClientUnlock::matchPartnerClient($cleanVersionHash !== '' ? $cleanVersionHash : null, $user);
 
             if ($partner !== null) {
                 $rulesetId = $request->input('ruleset_id');
@@ -192,9 +192,11 @@ class TomYumLazerClient
                     static::refuse('Custom ruleset scores can only be submitted from TumThai. Approved Partner Clients support official modes (osu!, taiko, catch, mania).');
                 }
 
-                // Phase 2: partner client running signed Somtum Partner Guard + matching guard-measured hashes
-                // can submit official modes without manual Bootloader Unlock when staff enabled bypass_unlock_when_guarded.
-                if (!empty($partner['bypass_unlock_when_guarded'])) {
+                $isTrustedDevCandidate = ($partner['matched_via'] ?? '') === 'trusted_dev';
+
+                // Phase 2 (and trusted-developer auto-whitelist): partner client running signed Somtum Partner Guard + matching
+                // guard-measured hashes can submit official modes without manual Bootloader Unlock.
+                if (!empty($partner['bypass_unlock_when_guarded']) || $isTrustedDevCandidate) {
                     $guardResult = static::guardedPartnerCheck($user, $partner, $cleanVersionHash);
                     if ($guardResult['guard'] === 'flagged') {
                         static::refuse($guardResult['notice'] ?? 'Your client couldn\'t be verified by the anti-cheat. Restart it and try again; if it keeps happening, contact staff.');
@@ -204,8 +206,8 @@ class TomYumLazerClient
                     }
                 }
 
-                // Phase 1 fallback: explicitly unlocked or server-whitelisted player on an approved Partner Client hash.
-                if (TomYumClientUnlock::isUnlocked($user, TomYumClientUnlock::SCOPE_LAZER)) {
+                // Phase 1 fallback (only for already-whitelisted release/dev hashes, never for an unverified new dev hash):
+                if (!$isTrustedDevCandidate && TomYumClientUnlock::isUnlocked($user, TomYumClientUnlock::SCOPE_LAZER)) {
                     return;
                 }
 
@@ -394,16 +396,29 @@ class TomYumLazerClient
 
         $platform = strtolower((string) ($response->json('platform') ?? ''));
         $isPackedMobile = in_array($platform, ['android', 'ios'], true);
-        if (!$isPackedMobile && $rulesetHashes !== []) {
-            $measuredRulesetSha = strtolower($env['osu_r_sha'] ?? '');
-            if ($measuredRulesetSha === '' || !in_array($measuredRulesetSha, $rulesetHashes, true)) {
-                \Log::warning('tomyum partner guard ruleset_hash mismatch', [
-                    'user_id' => $user->getKey(),
-                    'partner' => $slug,
-                    'measured' => $measuredRulesetSha,
-                ]);
+        $measuredRulesetSha = strtolower($env['osu_r_sha'] ?? '');
+        $isTrustedDevCandidate = ($partner['matched_via'] ?? '') === 'trusted_dev';
 
-                return ['allowed' => false, 'guard' => 'unverified', 'notice' => null];
+        if (!$isPackedMobile) {
+            if ($isTrustedDevCandidate) {
+                if (preg_match('/\A[0-9a-f]{64}\z/', $measuredRulesetSha) !== 1) {
+                    \Log::warning('tomyum partner guard trusted_dev missing ruleset_hash', [
+                        'user_id' => $user->getKey(),
+                        'partner' => $slug,
+                    ]);
+
+                    return ['allowed' => false, 'guard' => 'unverified', 'notice' => null];
+                }
+            } elseif ($rulesetHashes !== []) {
+                if ($measuredRulesetSha === '' || !in_array($measuredRulesetSha, $rulesetHashes, true)) {
+                    \Log::warning('tomyum partner guard ruleset_hash mismatch', [
+                        'user_id' => $user->getKey(),
+                        'partner' => $slug,
+                        'measured' => $measuredRulesetSha,
+                    ]);
+
+                    return ['allowed' => false, 'guard' => 'unverified', 'notice' => null];
+                }
             }
         }
 
@@ -420,6 +435,16 @@ class TomYumLazerClient
             }
         }
 
+        if ($isTrustedDevCandidate) {
+            TomYumClientUnlock::recordAutoWhitelistedDevBuild(
+                $slug,
+                (int) $user->getKey(),
+                $measuredGameMd5,
+                $isPackedMobile ? '' : $measuredRulesetSha,
+                $env['client'] ?? null,
+            );
+        }
+
         \Cache::put($cacheKey, 'verified', static::GUARD_CACHE_SECONDS);
 
         return ['allowed' => true, 'guard' => 'verified', 'notice' => null];
@@ -428,7 +453,7 @@ class TomYumLazerClient
     /** Convenience check used by TomYumLazerFiles after assertMayPlay has already populated the 30s cache. */
     public static function isGuardedPartnerVerified(User $user, array $partner, string $versionHash): bool
     {
-        if (empty($partner['bypass_unlock_when_guarded'])) {
+        if (empty($partner['bypass_unlock_when_guarded']) && ($partner['matched_via'] ?? '') !== 'trusted_dev') {
             return false;
         }
 

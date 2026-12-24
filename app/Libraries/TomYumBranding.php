@@ -70,7 +70,8 @@ class TomYumBranding
         'description' => ':brand is an osu! private server, open worldwide and English-speaking. Play lazer with our TumThai client, stable, or 2008–2015 clients on one leaderboard, with Relax and Autopilot. Started in :country. Not affiliated with ppy Pty Ltd.',
         // The Privacy Policy's parts that depend on how the server is run (markdown lists).
         'privacy_payments' => "- TrueMoney Privacy Policy (for players in Thailand): <https://www.truemoney.com/privacy-notice>\n"
-            .'- Stripe Privacy Policy (for players outside Thailand): <https://stripe.com/th/privacy>',
+            ."- Stripe Privacy Policy (for players outside Thailand): <https://stripe.com/th/privacy>\n"
+            .'- TON / USDT (TON Network): self-custody on-chain transfers (public transaction hash and sender wallet address only)',
         'privacy_hosting' => '- [OVHcloud](https://www.ovhcloud.com) (located in Singapore, operated by OVH Groupe SA)',
         'privacy_laws' => "- **Thailand users:** [Thailand PDPA (Personal Data Protection Act)](https://www.ratchakitcha.soc.go.th/DATA/PDF/2562/A/069/T_0052.PDF)\n"
             ."- **European Union users:** [General Data Protection Regulation (GDPR)](https://gdpr-info.eu)\n"

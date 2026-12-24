@@ -65,6 +65,12 @@ class Kernel extends ConsoleKernel
             ->withoutOverlapping(30)
             ->onOneServer();
 
+        // TomYum: track new upstream Partner Client GitHub releases (e.g. morasooma/mosu).
+        $schedule->command('tomyum:partner-releases-sync')
+            ->everyFifteenMinutes()
+            ->withoutOverlapping(10)
+            ->onOneServer();
+
         // TomYum: the mania 4K/7K boards' daily ranks, for the rankings' rank change column.
         $schedule->command('tomyum:variant-ranks')
             ->hourly()

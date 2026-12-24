@@ -86,29 +86,48 @@
                     $rel = session('partner_release_preview');
                     $relVer = implode(', ', $rel['version_hashes'] ?? []);
                     $relRuleset = implode(', ', $rel['ruleset_hashes'] ?? []);
+                    $relAllowedUsers = (string) ($rel['allowed_users'] ?? '');
                 @endphp
                 <div style="margin: 10px 0; padding: 12px; border-radius: 8px; background: rgba(120, 180, 255, 0.08); border: 1px solid rgba(120, 180, 255, 0.25)">
                     <div class="tomyum-panel__row" style="justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap">
                         <div>
-                            <b>GitHub Release Preview:</b>
-                            <a href="{{ $rel['url'] ?? '#' }}" target="_blank" rel="noopener">{{ $rel['repo'] ?? '' }} {{ $rel['tag'] ?? '' }}</a>
+                            <b>Build Inspection Preview:</b>
+                            @if (($rel['url'] ?? '#') !== '#')
+                                <a href="{{ $rel['url'] }}" target="_blank" rel="noopener">{{ $rel['repo'] ?? '' }} {{ $rel['tag'] ?? '' }}</a>
+                            @else
+                                <span>{{ $rel['repo'] ?? '' }} &middot; {{ $rel['tag'] ?? '' }}</span>
+                            @endif
                             @if (($rel['lock_status'] ?? '') === 'ok')
                                 <span class="tomyum-panel__pill">3rd-party lock OK</span>
                             @elseif (($rel['lock_status'] ?? '') === 'warn')
                                 <span class="tomyum-panel__pill tomyum-panel__pill--bad">LOCK WARNING</span>
                             @endif
                         </div>
-                        <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}">
-                            @csrf
-                            <input type="hidden" name="action" value="approve_release">
-                            <input type="hidden" name="slug" value="{{ $rel['slug'] ?? '' }}">
-                            <input type="hidden" name="release_tag" value="{{ $rel['tag'] ?? '' }}">
-                            <input type="hidden" name="add_version_hashes" value="{{ $relVer }}">
-                            <input type="hidden" name="add_ruleset_hashes" value="{{ $relRuleset }}">
-                            <button class="btn-osu-big btn-osu-big--rounded-small" type="submit">
-                                <i class="fas fa-check"></i>Approve &amp; merge hashes
-                            </button>
-                        </form>
+                        <div class="tomyum-panel__row" style="gap: 8px; flex-wrap: wrap">
+                            <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}" class="tomyum-panel__row" style="gap: 6px; align-items: center">
+                                @csrf
+                                <input type="hidden" name="action" value="add_dev_build">
+                                <input type="hidden" name="slug" value="{{ $rel['slug'] ?? '' }}">
+                                <input type="hidden" name="label" value="{{ $rel['tag'] ?? 'Private dev build' }}">
+                                <input type="hidden" name="version_hash" value="{{ $relVer }}">
+                                <input type="hidden" name="ruleset_hash" value="{{ $relRuleset }}">
+                                <input class="input-text" type="text" name="allowed_users" value="{{ $relAllowedUsers }}" placeholder="Dev user(s), e.g. xtillius" style="width: 190px">
+                                <button class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" type="submit">
+                                    <i class="fas fa-flask"></i>Whitelist as dev build
+                                </button>
+                            </form>
+                            <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}">
+                                @csrf
+                                <input type="hidden" name="action" value="approve_release">
+                                <input type="hidden" name="slug" value="{{ $rel['slug'] ?? '' }}">
+                                <input type="hidden" name="release_tag" value="{{ $rel['tag'] ?? '' }}">
+                                <input type="hidden" name="add_version_hashes" value="{{ $relVer }}">
+                                <input type="hidden" name="add_ruleset_hashes" value="{{ $relRuleset }}">
+                                <button class="btn-osu-big btn-osu-big--rounded-small" type="submit">
+                                    <i class="fas fa-check"></i>Approve globally
+                                </button>
+                            </form>
+                        </div>
                     </div>
                     <p class="tomyum-panel__hint" style="margin-top: 6px">{{ $rel['lock_detail'] ?? '' }}</p>
                     @foreach (($rel['notes'] ?? []) as $n)
@@ -125,6 +144,13 @@
                         $rulesetHashes = implode(', ', $client['ruleset_hashes'] ?? []);
                         $githubRepo = (string) ($client['github_repo'] ?? '');
                         $guardedBypass = !empty($client['bypass_unlock_when_guarded']);
+                        $trackReleases = !empty($client['track_releases']);
+                        $autoApprove = !empty($client['auto_approve_releases']);
+                        $devBuilds = is_array($client['dev_builds'] ?? null) ? $client['dev_builds'] : [];
+                        $trustedDevIds = array_values(array_filter(array_map('intval', (array) ($client['trusted_dev_user_ids'] ?? [])), fn ($id) => $id > 0));
+                        $trustedDevInput = implode(', ', array_map(fn ($id) => $devUsernames[$id] ?? (string) $id, $trustedDevIds));
+                        $trustedDevBadges = array_map(fn ($id) => ($devUsernames[$id] ?? 'User #'.$id)." (#{$id})", $trustedDevIds);
+                        $pendingRel = is_array($client['pending_release'] ?? null) ? $client['pending_release'] : null;
                     @endphp
                     <div style="padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06)">
                         <div class="tomyum-panel__row" style="justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap">
@@ -140,7 +166,16 @@
                                 @else
                                     <span class="tomyum-panel__badge">unlock required</span>
                                 @endif
-                                <span class="tomyum-panel__hint">&middot; {{ count($client['version_hashes'] ?? []) }} version / {{ count($client['ruleset_hashes'] ?? []) }} ruleset hash(es)</span>
+                                @if ($trackReleases)
+                                    <span class="tomyum-panel__pill">{{ $autoApprove ? 'auto-whitelist ON' : 'release tracker ON' }}</span>
+                                @endif
+                                @if ($trustedDevIds !== [])
+                                    <span class="tomyum-panel__pill">trusted dev auto-whitelist ({{ count($trustedDevIds) }})</span>
+                                @endif
+                                <span class="tomyum-panel__hint">&middot; {{ count($client['version_hashes'] ?? []) }} release / {{ count($devBuilds) }} dev hash(es)</span>
+                                @if (!empty($client['last_approved_tag']))
+                                    <span class="tomyum-panel__hint">&middot; Latest approved: <code>{{ $client['last_approved_tag'] }}</code></span>
+                                @endif
                                 @if (!empty($client['note']))
                                     <span class="tomyum-panel__hint">&middot; {{ $client['note'] }}</span>
                                 @endif
@@ -155,6 +190,22 @@
                                     </button>
                                 </form>
                                 @if ($githubRepo !== '')
+                                    <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}">
+                                        @csrf
+                                        <input type="hidden" name="action" value="toggle_track_releases">
+                                        <input type="hidden" name="slug" value="{{ $client['slug'] }}">
+                                        <button class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" type="submit">
+                                            {{ $trackReleases ? 'Stop tracking' : 'Track GitHub releases' }}
+                                        </button>
+                                    </form>
+                                    <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}">
+                                        @csrf
+                                        <input type="hidden" name="action" value="toggle_auto_approve">
+                                        <input type="hidden" name="slug" value="{{ $client['slug'] }}">
+                                        <button class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" type="submit">
+                                            {{ $autoApprove ? 'Disable auto-whitelist' : 'Auto-whitelist verified' }}
+                                        </button>
+                                    </form>
                                     <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}">
                                         @csrf
                                         <input type="hidden" name="action" value="check_release">
@@ -201,6 +252,138 @@
                                 <i class="fas fa-save"></i>Save hashes
                             </button>
                         </form>
+
+                        @if ($pendingRel !== null)
+                            <div style="margin-top: 8px; padding: 10px; border-radius: 6px; background: rgba(255, 190, 80, 0.1); border: 1px solid rgba(255, 190, 80, 0.3)">
+                                <div class="tomyum-panel__row" style="justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap">
+                                    <div>
+                                        <b>New GitHub release detected:</b>
+                                        <a href="{{ $pendingRel['url'] ?? '#' }}" target="_blank" rel="noopener">{{ $pendingRel['repo'] ?? '' }} {{ $pendingRel['tag'] ?? '' }}</a>
+                                        @if (($pendingRel['lock_status'] ?? '') === 'ok')
+                                            <span class="tomyum-panel__pill">3rd-party lock OK</span>
+                                        @else
+                                            <span class="tomyum-panel__pill tomyum-panel__pill--bad">{{ strtoupper((string) ($pendingRel['lock_status'] ?? 'check')) }}</span>
+                                        @endif
+                                        <span class="tomyum-panel__hint">&middot; {{ count($pendingRel['version_hashes'] ?? []) }} version / {{ count($pendingRel['ruleset_hashes'] ?? []) }} ruleset hash(es)</span>
+                                    </div>
+                                    <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}">
+                                        @csrf
+                                        <input type="hidden" name="action" value="approve_release">
+                                        <input type="hidden" name="slug" value="{{ $client['slug'] }}">
+                                        <input type="hidden" name="release_tag" value="{{ $pendingRel['tag'] ?? '' }}">
+                                        <input type="hidden" name="add_version_hashes" value="{{ implode(', ', $pendingRel['version_hashes'] ?? []) }}">
+                                        <input type="hidden" name="add_ruleset_hashes" value="{{ implode(', ', $pendingRel['ruleset_hashes'] ?? []) }}">
+                                        <button class="btn-osu-big btn-osu-big--rounded-small" type="submit">
+                                            <i class="fas fa-check"></i>Approve {{ $pendingRel['tag'] ?? '' }}
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                        @endif
+
+                        <div style="margin-top: 10px; padding: 10px; border-radius: 6px; background: rgba(255,255,255,0.03)">
+                            <div class="tomyum-panel__hint" style="margin-bottom: 6px">
+                                <b><i class="fas fa-flask"></i> Private / Unpublished Developer Builds ({{ count($devBuilds) }})</b>
+                                &mdash; Whitelist a partner developer's local/branch build before it has a GitHub release (scoped to specific developer/tester usernames or user IDs, or leave users blank for all).
+                            </div>
+
+                            <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}" class="tomyum-panel__row" style="margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.06); align-items: flex-end; flex-wrap: wrap; gap: 8px">
+                                @csrf
+                                <input type="hidden" name="action" value="update_trusted_devs">
+                                <input type="hidden" name="slug" value="{{ $client['slug'] }}">
+                                <label class="input-container tomyum-panel__field" style="flex: 2 1 320px">
+                                    <span class="input-container__label">
+                                        Auto-whitelist online dev builds for trusted developer accounts (usernames or user IDs, comma-separated; blank = disabled)
+                                    </span>
+                                    <input class="input-text" type="text" name="trusted_devs" value="{{ $trustedDevInput }}" placeholder="e.g. xtillius, 545">
+                                </label>
+                                <button class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" type="submit">
+                                    <i class="fas fa-user-check"></i>Save trusted devs
+                                </button>
+                                @if ($trustedDevBadges !== [])
+                                    <span class="tomyum-panel__hint" style="padding-bottom: 6px">
+                                        Active (guard-verified <code>0x0</code> only, scoped to dev):
+                                        @foreach ($trustedDevBadges as $badge)
+                                            <span class="tomyum-panel__pill">{{ $badge }}</span>
+                                        @endforeach
+                                    </span>
+                                @endif
+                            </form>
+                            @foreach ($devBuilds as $dev)
+                                @php
+                                    $devAllowedIds = array_map('intval', (array) ($dev['allowed_user_ids'] ?? []));
+                                    $devAllowedLabels = array_map(fn ($id) => ($devUsernames[$id] ?? 'User #'.$id)." (#{$id})", $devAllowedIds);
+                                @endphp
+                                <div class="tomyum-panel__row" style="justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; flex-wrap: wrap">
+                                    <div class="tomyum-panel__hint">
+                                        <b>{{ $dev['label'] ?? 'Dev build' }}</b>
+                                        &middot; MD5 <code>{{ $dev['version_hash'] ?? '' }}</code>
+                                        @if (!empty($dev['ruleset_hash']))
+                                            &middot; Ruleset SHA <code>{{ substr((string) $dev['ruleset_hash'], 0, 16) }}…</code>
+                                        @endif
+                                        &middot; Allowed:
+                                        @if ($devAllowedLabels === [])
+                                            <span class="tomyum-panel__badge">anyone</span>
+                                        @else
+                                            <span class="tomyum-panel__pill">{{ implode(', ', $devAllowedLabels) }}</span>
+                                        @endif
+                                    </div>
+                                    <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}">
+                                        @csrf
+                                        <input type="hidden" name="action" value="remove_dev_build">
+                                        <input type="hidden" name="slug" value="{{ $client['slug'] }}">
+                                        <input type="hidden" name="version_hash" value="{{ $dev['version_hash'] ?? '' }}">
+                                        <button class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary tomyum-panel__danger-text" type="submit">Remove</button>
+                                    </form>
+                                </div>
+                            @endforeach
+
+                            <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}" class="tomyum-panel__row" style="margin-top: 8px; align-items: flex-end; flex-wrap: wrap; gap: 8px">
+                                @csrf
+                                <input type="hidden" name="action" value="add_dev_build">
+                                <input type="hidden" name="slug" value="{{ $client['slug'] }}">
+                                <label class="input-container tomyum-panel__field" style="flex: 1 1 150px">
+                                    <span class="input-container__label">Build label</span>
+                                    <input class="input-text" type="text" name="label" placeholder="e.g. mosu PR #10 dev">
+                                </label>
+                                <label class="input-container tomyum-panel__field" style="flex: 2 1 230px">
+                                    <span class="input-container__label">osu.Game.dll MD5 (32-hex)</span>
+                                    <input class="input-text" type="text" name="version_hash" placeholder="32-hex MD5 from Partner Guard or md5sum" required>
+                                </label>
+                                <label class="input-container tomyum-panel__field" style="flex: 2 1 230px">
+                                    <span class="input-container__label">osu.Game.Rulesets.Osu.dll SHA-256 (64-hex, optional)</span>
+                                    <input class="input-text" type="text" name="ruleset_hash" placeholder="64-hex SHA-256">
+                                </label>
+                                <label class="input-container tomyum-panel__field" style="flex: 1 1 180px">
+                                    <span class="input-container__label">Allowed dev user(s)</span>
+                                    <input class="input-text" type="text" name="allowed_users" placeholder="e.g. xtillius, blueskychan_">
+                                </label>
+                                <button class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" type="submit">
+                                    <i class="fas fa-plus"></i>Whitelist private build
+                                </button>
+                            </form>
+
+                            <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}" enctype="multipart/form-data" class="tomyum-panel__row" style="margin-top: 8px; align-items: flex-end; flex-wrap: wrap; gap: 8px">
+                                @csrf
+                                <input type="hidden" name="action" value="inspect_upload">
+                                <input type="hidden" name="slug" value="{{ $client['slug'] }}">
+                                <label class="input-container tomyum-panel__field" style="flex: 2 1 260px">
+                                    <span class="input-container__label">Or upload unpublished .zip / *-full.nupkg / osu.Game.dll (+ osu.Game.Rulesets.Osu.dll)</span>
+                                    <input class="input-text" type="file" name="build_files[]" multiple accept=".zip,.nupkg,.dll" required>
+                                </label>
+                                <label class="input-container tomyum-panel__field" style="flex: 1 1 150px">
+                                    <span class="input-container__label">Build label</span>
+                                    <input class="input-text" type="text" name="build_label" placeholder="private-dev">
+                                </label>
+                                <label class="input-container tomyum-panel__field" style="flex: 1 1 160px">
+                                    <span class="input-container__label">Dev user(s) (optional)</span>
+                                    <input class="input-text" type="text" name="allowed_users" placeholder="e.g. xtillius">
+                                </label>
+                                <button class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" type="submit">
+                                    <i class="fas fa-search"></i>Inspect archive / DLLs
+                                </button>
+                            </form>
+                        </div>
                     </div>
                 @endforeach
             @endif
@@ -232,6 +415,101 @@
                 <label class="tomyum-panel__field"><input type="checkbox" name="bypass_unlock_when_guarded" value="1"> Guarded bypass</label>
                 <div><button class="btn-osu-big btn-osu-big--rounded-thin" type="submit"><i class="fas fa-plus"></i> Add partner client</button></div>
             </form>
+        </div>
+
+        <div class="tomyum-panel__card">
+            <h2><i class="fas fa-satellite-dish"></i>Recent Partner Guard Sessions (Live &amp; Unpublished Build Detector)</h2>
+            <p class="tomyum-panel__hint">
+                Whenever a developer or player signs into Somtum from a Partner Client (such as an unpublished <code>morasooma/mosu</code> dev branch), the server-streamed Partner Guard measures <code>osu.Game.dll</code> MD5 + <code>osu.Game.Rulesets.Osu.dll</code> SHA-256 in RAM and lists the session here for 48 hours so you can whitelist their build in 1 click without needing a GitHub release.
+            </p>
+            @if (empty($partnerSessions))
+                <p class="tomyum-panel__empty">No recent Partner Client sessions seen in the last 48 hours.</p>
+            @else
+                <div style="overflow-x: auto">
+                    <table class="tomyum-panel__table" style="width: 100%">
+                        <thead>
+                            <tr>
+                                <th>Player</th>
+                                <th>Partner / Client</th>
+                                <th>Guard</th>
+                                <th>Measured Hashes (RAM)</th>
+                                <th>Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach ($partnerSessions as $ps)
+                                <tr>
+                                    <td>
+                                        <a href="{{ route('panel.admin.users.show', ['user' => $ps['user_id']]) }}"><b>{{ $ps['username'] }}</b></a>
+                                        <span class="tomyum-panel__muted">#{{ $ps['user_id'] }}</span>
+                                    </td>
+                                    <td>
+                                        <b>{{ $ps['client_label'] }}</b><br>
+                                        <span class="tomyum-panel__hint"><code>{{ $ps['partner'] }}</code> &middot; {{ $ps['platform'] }}</span>
+                                    </td>
+                                    <td>
+                                        @if ($ps['guard'] === 'verified')
+                                            <span class="tomyum-panel__pill">verified</span>
+                                        @elseif ($ps['guard'] === 'flagged')
+                                            <span class="tomyum-panel__pill tomyum-panel__pill--bad">flagged (0x{{ dechex($ps['findings']) }})</span>
+                                        @else
+                                            <span class="tomyum-panel__badge">{{ $ps['guard'] }}</span>
+                                        @endif
+                                        <div class="tomyum-panel__hint">{{ $ps['build_id'] }}</div>
+                                    </td>
+                                    <td style="font-size: 12px">
+                                        <div>MD5: <code>{{ $ps['game_md5'] ?: '—' }}</code></div>
+                                        @if (!empty($ps['osu_r_sha']))
+                                            <div>Ruleset: <code>{{ substr($ps['osu_r_sha'], 0, 24) }}…</code></div>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        @if ($ps['whitelist_state'] === 'global')
+                                            <span class="tomyum-panel__pill">whitelisted (release)</span>
+                                        @elseif ($ps['whitelist_state'] === 'dev')
+                                            <span class="tomyum-panel__pill">whitelisted (dev)</span>
+                                        @else
+                                            <span class="tomyum-panel__pill tomyum-panel__pill--bad">not whitelisted</span>
+                                        @endif
+                                    </td>
+                                    <td>
+                                        @if (!empty($ps['game_md5']) && $ps['whitelist_state'] === 'unwhitelisted' && $ps['guard'] !== 'flagged')
+                                            <div class="tomyum-panel__row" style="gap: 6px; flex-wrap: wrap">
+                                                <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}">
+                                                    @csrf
+                                                    <input type="hidden" name="action" value="add_dev_build">
+                                                    <input type="hidden" name="slug" value="{{ $ps['partner'] }}">
+                                                    <input type="hidden" name="label" value="{{ $ps['username'] }} ({{ $ps['client_label'] }} {{ $ps['platform'] }})">
+                                                    <input type="hidden" name="version_hash" value="{{ $ps['game_md5'] }}">
+                                                    <input type="hidden" name="ruleset_hash" value="{{ $ps['osu_r_sha'] }}">
+                                                    <input type="hidden" name="allowed_users" value="{{ $ps['user_id'] }}">
+                                                    <button class="btn-osu-big btn-osu-big--rounded-small" type="submit">
+                                                        <i class="fas fa-user-check"></i>Whitelist for {{ $ps['username'] }}
+                                                    </button>
+                                                </form>
+                                                <form method="POST" action="{{ route('panel.admin.client-unlocks.clients') }}">
+                                                    @csrf
+                                                    <input type="hidden" name="action" value="approve_release">
+                                                    <input type="hidden" name="slug" value="{{ $ps['partner'] }}">
+                                                    <input type="hidden" name="release_tag" value="{{ $ps['client_label'] }}">
+                                                    <input type="hidden" name="add_version_hashes" value="{{ $ps['game_md5'] }}">
+                                                    <input type="hidden" name="add_ruleset_hashes" value="{{ $ps['osu_r_sha'] }}">
+                                                    <button class="btn-osu-big btn-osu-big--rounded-small btn-osu-big--panel-secondary" type="submit">
+                                                        Global
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        @else
+                                            <span class="tomyum-panel__hint">—</span>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
         </div>
 
         @if (count($rows) === 0)

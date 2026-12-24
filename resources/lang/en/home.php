@@ -217,7 +217,7 @@ return [
 
             'antivirus' => [
                 'title' => 'Antivirus or Windows blocking a download?',
-                'text' => 'Our downloads aren\'t code-signed (that would cost us upwards of 300€ a year), so Windows may say "Windows protected your PC" (click <strong>More info</strong>, then <strong>Run anyway</strong>), and antiviruses may block or remove the Launcher, the Patcher, <code>pkms.dll</code>, :client or the old clients by mistake. Add an exception (whitelist) for their folders, only for files from this page.',
+                'text' => 'Our downloads aren\'t code-signed (that would cost us upwards of 300€ a year), so Windows may say "Windows protected your PC" (click <strong>More info</strong>, then <strong>Run anyway</strong>), and antiviruses may block or remove Somtum Launcher, Somtum Client, :client or the old clients by mistake. Add an exception (whitelist) for their folders, only for files from this page.',
                 'link' => 'How to add an exception',
             ],
 

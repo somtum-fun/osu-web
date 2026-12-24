@@ -229,12 +229,13 @@ class ScoresController extends Controller
         if (\App\Libraries\TomYumCustomRulesets::isCustomId($score->ruleset_id)) {
             return ['pp' => $score->pp === null ? null : (float) $score->pp, 'ranked' => (bool) $score->ranked];
         }
-        // Relax with Perfect timing is unranked.
-        if (\App\Libraries\TomYumRankedModSettings::hasUnrankedRelaxSettings($score->data->mods)) {
-            return ['pp' => null, 'ranked' => false];
-        }
+        // Relax with Perfect timing or unranked companion mods (e.g. DA / custom DC speed on Catch/Taiko) is unranked.
         $acronyms = array_column($score->data->mods, 'acronym');
         $variant = in_array('RX', $acronyms, true) || in_array('AP', $acronyms, true);
+        if (\App\Libraries\TomYumRankedModSettings::hasUnrankedRelaxSettings($score->data->mods)
+            || ($variant && !Score::relaxCompanionModsRanked((int) $score->ruleset_id, $score->data->mods))) {
+            return ['pp' => null, 'ranked' => false];
+        }
 
         // A Relax/Autopilot play: its pp is TomYum's (Reprise's own rules); null until TomYum has taken it in.
         $tomyumId = null;
