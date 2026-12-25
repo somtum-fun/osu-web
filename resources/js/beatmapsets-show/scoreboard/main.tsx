@@ -10,13 +10,12 @@ import { observer } from 'mobx-react';
 import modNames from 'mod-names.json';
 import core from 'osu-core-singleton';
 import * as React from 'react';
-import { shouldShowPp } from 'utils/beatmap-helper';
 import { classWithModifiers } from 'utils/css';
 import { parseJsonNullable } from 'utils/json';
-import { registerCustomMods } from 'utils/score-helper';
 import { trans } from 'utils/lang';
+import { registerCustomMods } from 'utils/score-helper';
 import { SwitchError } from 'utils/switch-never';
-import Controller, { ScoreboardSort, ScoreboardVariant, sortsFor, variantsByRuleset } from './controller';
+import Controller, { ScoreboardSort, ScoreboardVariant, variantsByRuleset } from './controller';
 import Mod from './mod';
 import { scoreboardTypes } from './scoreboard-type';
 import Tab from './tab';
@@ -154,19 +153,19 @@ export default class Main extends React.Component<Props> {
     );
   }
 
-  private readonly onClickVariant = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const variant = e.currentTarget.dataset.variant as ScoreboardVariant;
-    // The mod lists differ (lazer's on Vanilla, stable's on Relax/Autopilot): start without a filter. On a custom
-    // ruleset's board, it's that ruleset's Relax/Autopilot board.
-    this.controller.setCurrent({ resetMods: true, variant });
+  private readonly onClickRetryButton = () => {
+    this.controller.setCurrent({ forceReload: true });
   };
 
   private readonly onClickSort = (e: React.MouseEvent<HTMLButtonElement>) => {
     this.controller.setCurrent({ sort: e.currentTarget.dataset.sort as ScoreboardSort });
   };
 
-  private readonly onClickRetryButton = () => {
-    this.controller.setCurrent({ forceReload: true });
+  private readonly onClickVariant = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const variant = e.currentTarget.dataset.variant as ScoreboardVariant;
+    // The mod lists differ (lazer's on Vanilla, stable's on Relax/Autopilot): start without a filter. On a custom
+    // ruleset's board, it's that ruleset's Relax/Autopilot board.
+    this.controller.setCurrent({ resetMods: true, variant });
   };
 
   private renderEmptyMessage(key: string) {
@@ -231,7 +230,7 @@ export default class Main extends React.Component<Props> {
     const variants = this.controller.customRuleset != null
       ? (customBoards != null && customBoards.length > 1 ? customBoards : null)
       : variantsByRuleset[this.controller.beatmap.mode];
-    const sorts = sortsFor(this.controller.variant, this.controller.customRulesetRanking);
+    const sorts = this.controller.availableSorts;
 
     return (
       <div className='sort beatmapset-scoreboard__options'>
@@ -272,11 +271,8 @@ export default class Main extends React.Component<Props> {
   }
 
   private renderScores() {
-    // TomYum: top cards show pp when sorted by pp on a map that gives pp.
-    const byPp = this.controller.sort === 'pp'
-      && shouldShowPp(this.controller.beatmap)
-      && this.controller.customRulesetRanking !== 'score'
-      && !this.data.scores.some((score) => score.tomyum_hides_pp);
+    // TomYum: top cards show pp when sorted by pp on a board that shows pp (including Loved/Qualified Relax & Autopilot).
+    const byPp = this.controller.sort === 'pp' && this.controller.showsPp;
 
     return (
       <div>

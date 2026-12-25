@@ -6,6 +6,7 @@ import { ScoreJsonForBeatmap } from 'interfaces/score-json';
 import { route } from 'laroute';
 import { action, computed, makeObservable, observable, reaction, runInAction } from 'mobx';
 import core from 'osu-core-singleton';
+import { shouldShowPp } from 'utils/beatmap-helper';
 import { currentUrl } from 'utils/turbolinks';
 import ScoreboardType, { supporterTypes } from './scoreboard-type';
 
@@ -29,10 +30,39 @@ export type ScoreboardSort = 'pp' | 'score';
 export const defaultSort = (variant: ScoreboardVariant, customRanking?: 'pp' | 'score' | null): ScoreboardSort =>
   customRanking != null ? 'score' : (variant === 'vn' ? 'score' : 'pp');
 
+// TomYum: Relax/Autopilot boards rank by pp on every scoreable map (using BoardPp on Loved/Qualified maps).
+// Vanilla and pp-ranked custom ruleset boards show pp only on Ranked/Approved maps that award pp.
+export const boardShowsPp = (
+  beatmap: Pick<BeatmapExtendedJson, 'is_scoreable' | 'status'>,
+  variant: ScoreboardVariant,
+  customRanking?: 'pp' | 'score' | null,
+): boolean => {
+  if (customRanking != null) {
+    return customRanking !== 'score' && shouldShowPp(beatmap as BeatmapExtendedJson);
+  }
+  if (variant !== 'vn') {
+    return beatmap.is_scoreable;
+  }
+
+  return shouldShowPp(beatmap as BeatmapExtendedJson);
+};
+
 // TomYum: Relax/Autopilot boards are by pp only: stable's and lazer's scores there come from two
-// scoring systems that can't be compared. Vanilla boards sort either way, as do pp-ranked custom rulesets.
-export const sortsFor = (variant: ScoreboardVariant, customRanking?: 'pp' | 'score' | null): ScoreboardSort[] =>
-  customRanking != null ? (customRanking === 'score' ? ['score'] : ['score', 'pp']) : (variant === 'vn' ? ['pp', 'score'] : ['pp']);
+// scoring systems that can't be compared. Vanilla boards and pp-ranked custom rulesets sort either way on maps that award pp.
+export const sortsFor = (
+  variant: ScoreboardVariant,
+  customRanking?: 'pp' | 'score' | null,
+  mapAwardsPp = true,
+): ScoreboardSort[] => {
+  if (customRanking != null) {
+    return customRanking === 'score' || !mapAwardsPp ? ['score'] : ['score', 'pp'];
+  }
+  if (variant !== 'vn') {
+    return ['pp'];
+  }
+
+  return mapAwardsPp ? ['pp', 'score'] : ['score'];
+};
 
 export const variantsByRuleset: Partial<Record<string, ScoreboardVariant[]>> = {
   fruits: ['vn', 'rx'],
@@ -78,6 +108,17 @@ export default class Controller {
   @computed
   get customRulesetRanking(): 'pp' | 'score' | null {
     return this.customRuleset == null ? null : (this.getCustomRulesetRanking(this.customRuleset) ?? 'pp');
+  }
+
+  @computed
+  get availableSorts(): ScoreboardSort[] {
+    return sortsFor(this.variant, this.customRulesetRanking, shouldShowPp(this.beatmap));
+  }
+
+  @computed
+  get showsPp(): boolean {
+    return boardShowsPp(this.beatmap, this.variant, this.customRulesetRanking)
+      && !this.data.scores.some((score) => score.tomyum_hides_pp);
   }
 
   get beatmap() {
@@ -134,7 +175,8 @@ export default class Controller {
       this.enabledMods = new Set(storedState.enabledMods);
       this.variant = storedState.variant ?? 'vn';
       this.customRuleset = storedState.customRuleset ?? null;
-      this.sort = storedState.sort != null && sortsFor(this.variant, this.customRulesetRanking).includes(storedState.sort)
+      const validSorts = sortsFor(this.variant, this.customRulesetRanking, shouldShowPp(this.beatmap));
+      this.sort = storedState.sort != null && validSorts.includes(storedState.sort)
         ? storedState.sort
         : defaultSort(this.variant, this.customRulesetRanking);
     } else {
@@ -213,11 +255,14 @@ export default class Controller {
       this.variant = options.variant;
     }
 
-    if (options.sort != null && sortsFor(this.variant, this.customRulesetRanking).includes(options.sort)) {
-      this.sort = options.sort;
-    }
-
     const beatmap = this.beatmap;
+    const validSorts = sortsFor(this.variant, this.customRulesetRanking, shouldShowPp(beatmap));
+
+    if (options.sort != null && validSorts.includes(options.sort)) {
+      this.sort = options.sort;
+    } else if (!validSorts.includes(this.sort)) {
+      this.sort = defaultSort(this.variant, this.customRulesetRanking);
+    }
 
     if (!forceReload && !this.data.blank) {
       this.xhrState = null;

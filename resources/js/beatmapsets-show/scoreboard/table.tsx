@@ -5,7 +5,6 @@ import { computed, observable, makeObservable } from 'mobx';
 import { observer } from 'mobx-react';
 import * as React from 'react';
 import { ActiveKeyState, ContainerContext, KeyContext } from 'stateful-activation-context';
-import { shouldShowPp } from 'utils/beatmap-helper';
 import { classWithModifiers } from 'utils/css';
 import { trans } from 'utils/lang';
 import { scoreStatisticsMapping } from 'utils/score-helper';
@@ -58,10 +57,7 @@ export default class Table extends React.Component<Props> {
   }
 
   get showPp() {
-    // TomYum: a custom lazer ruleset's plays have Pla-ra pp too (unless ranked by score).
-    return shouldShowPp(this.props.controller.beatmap)
-      && this.props.controller.customRulesetRanking !== 'score'
-      && !this.props.controller.data.scores.some((score) => score.tomyum_hides_pp);
+    return this.props.controller.showsPp;
   }
 
   constructor(props: Props) {
@@ -131,9 +127,9 @@ export default class Table extends React.Component<Props> {
                     activated={this.activeKeyState.value === index}
                     beatmap={this.props.controller.beatmap}
                     byPp={this.byPp}
+                    customAttributes={this.customAttributes}
                     highlightFriends={this.props.controller.currentType !== 'friend'}
                     index={index}
-                    customAttributes={this.customAttributes}
                     score={score}
                     showPp={this.showPp && !this.byPp}
                   />
