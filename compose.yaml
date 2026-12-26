@@ -20,8 +20,15 @@ x-web: &x-web
   environment:
     <<: *x-env
 
+x-bounded-logs: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "4"
+
 services:
   php:
+    logging: *bounded-logs
     <<: *x-web
     command: ['octane', '--watch']
     deploy:
@@ -30,6 +37,7 @@ services:
     shm_size: '2gb' # for chromium
 
   php-dusk:
+    logging: *bounded-logs
     <<: *x-web
     command: ['octane', '--watch']
     environment:
@@ -38,19 +46,23 @@ services:
       OCTANE_STATE_FILE: /tmp/octane-state.json
 
   assets:
+    logging: *bounded-logs
     <<: *x-web
     command: ["${ASSETS_COMMAND:-watch}"]
 
   job:
+    logging: *bounded-logs
     <<: *x-web
     command: ['job']
 
   # Runs the scheduled commands (rankings, cleanups, daily challenge, …); see app/Console/Kernel.php.
   scheduler:
+    logging: *bounded-logs
     <<: *x-web
     command: ['schedule']
 
   testjs:
+    logging: *bounded-logs
     <<: *x-web
     volumes:
       - .:/app
@@ -60,6 +72,7 @@ services:
     command: ['test', 'js']
 
   migrator:
+    logging: *bounded-logs
     <<: *x-web
     command: ['migrate']
     depends_on:
@@ -67,11 +80,13 @@ services:
         condition: service_healthy
 
   beatmap-difficulty-lookup-cache:
+    logging: *bounded-logs
     image: pppy/osu-beatmap-difficulty-lookup-cache
     ports:
       - "${BEATMAPS_DIFFICULTY_CACHE_EXTERNAL_PORT:-127.0.0.1:5001}:8080"
 
   notification-server:
+    logging: *bounded-logs
     # TomYum: dev and prod run our build (ppy's :master breaks OAuth sockets, :latest is Node 18):
     # docker/notification-server/build.sh, then point this (or compose.override.yaml) at the tag it prints.
     image: pppy/osu-notification-server
@@ -90,6 +105,7 @@ services:
       - "${NOTIFICATION_EXTERNAL_PORT:-127.0.0.1:2345}:2345"
 
   notification-server-dusk:
+    logging: *bounded-logs
     image: pppy/osu-notification-server
     depends_on:
       redis:
@@ -103,6 +119,7 @@ services:
       <<: *x-env
 
   db:
+    logging: *bounded-logs
     image: mysql:8.4
     volumes:
       - database:/var/lib/mysql
@@ -122,6 +139,7 @@ services:
       timeout: 60s
 
   redis:
+    logging: *bounded-logs
     command: ['redis-server', '--save', '60', '1', '--loglevel', 'warning']
     image: redis:latest
     ports:
@@ -135,6 +153,7 @@ services:
       - redis:/data
 
   elasticsearch:
+    logging: *bounded-logs
     # Version must be kept up to date with library defined in: composer.json
     image: elasticsearch:7.17.16
     ports:
@@ -153,6 +172,7 @@ services:
       timeout: 60s
 
   nginx:
+    logging: *bounded-logs
     image: nginx:latest
     depends_on:
       - php
@@ -163,9 +183,10 @@ services:
       - ./docker/development/nginx-default.conf:/etc/nginx/conf.d/default.conf
       - .:/app
     ports:
-      - "${NGINX_PORT:-8080}:80"
+      - "${WEB_BIND_IP:-127.0.0.1}:${NGINX_PORT:-8080}:80"
 
   score-indexer:
+    logging: *bounded-logs
     image: pppy/osu-elastic-indexer:master
     command: ["queue", "watch"]
     depends_on:
@@ -183,6 +204,7 @@ services:
   # ppy's score processor (lazer support, TomYum docs/lazer.md): pp, total pp, ranks and grade
   # counts from stable (TomYum's legacy rows) and lazer scores together.
   score-processor:
+    logging: *bounded-logs
     image: pppy/osu-queue-score-statistics:latest
     command: ["queue", "watch"]
     restart: unless-stopped
@@ -207,6 +229,7 @@ services:
   # ppy's spectator server (TomYum docs/lazer.md): lazer's multiplayer, spectating, online
   # presence and replays. Caddy serves it as https://spectator.localtest.me.
   spectator:
+    logging: *bounded-logs
     build:
       # TomYum's build of ppy's server: a checkout of sundeiii/tomyum-spectator next to this one.
       context: ${SPECTATOR_PATH:-../tomyum-spectator}
@@ -236,6 +259,7 @@ services:
       - "${SPECTATOR_PORT:-127.0.0.1:8190}:80"
 
   score-indexer-test:
+    logging: *bounded-logs
     image: pppy/osu-elastic-indexer:master
     command: ["queue", "watch"]
     depends_on:
