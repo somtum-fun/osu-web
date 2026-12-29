@@ -4,38 +4,14 @@
 --}}
 {{-- TomYum: Per-Replay / Per-Score Machine, Input Filter & Anti-Cheat Provenance Inspector (AnticheatToolsController@replays). --}}
 @php
-    $verdictBadge = function (string $verdict, int $findings, bool $flaggedAtTime): array {
-        $nonMobileEnv = ($findings & 0xFFFFFFFF) & ~0x08000000;
-        $hasMobileEnv = ($findings & 0x08000000) !== 0;
-
-        if (in_array($verdict, ['flagged', 'pkms_flagged'], true) || $nonMobileEnv !== 0) {
-            $label = $nonMobileEnv !== 0
-                ? sprintf('FLAGGED 0x%X', $findings)
-                : strtoupper(str_replace('_', ' ', $verdict));
-            return ['tomyum-panel__badge--error', $label, $hasMobileEnv];
-        }
-        if ($verdict === 'unverified') {
-            return ['tomyum-panel__badge--warn', 'UNVERIFIED', $hasMobileEnv];
-        }
-        if ($flaggedAtTime) {
-            return ['tomyum-panel__badge--warn', 'NEARBY FLAG', $hasMobileEnv];
-        }
-        return match ($verdict) {
-            'verified' => ['tomyum-panel__badge--success', 'VERIFIED', $hasMobileEnv],
-            'pkms_verified' => ['tomyum-panel__badge--success', 'PKMS VERIFIED', $hasMobileEnv],
-            'partner_unlocked' => ['tomyum-panel__badge--success', 'PARTNER UNLOCKED', $hasMobileEnv],
-            'legacy' => ['', 'LEGACY', false],
-            default => ['', strtoupper($verdict ?: 'UNKNOWN'), $hasMobileEnv],
-        };
-    };
-
+    $reviewFilter = App\Libraries\TomYumReplayReview::filter($filters);
     $baseQuery = array_filter([
         'score' => $filters['score'] ?? null,
         'source' => ($filters['source'] ?? 'all') !== 'all' ? $filters['source'] : null,
         'player' => $filters['player'] ?? null,
         'machine' => $filters['machine'] ?? null,
         'family' => ($filters['family'] ?? 'all') !== 'all' ? $filters['family'] : null,
-        'flagged' => !empty($filters['flagged']) ? '1' : null,
+        'review' => $reviewFilter === 'all' ? null : $reviewFilter,
     ], fn ($v) => $v !== null && $v !== '');
 @endphp
 @extends('master', ['titlePrepend' => 'Replay Provenance Inspector'])
@@ -66,8 +42,10 @@
         <div class="tomyum-panel__card">
             <h2><i class="fas fa-film"></i>Replay &amp; Score Provenance Inspector</h2>
             <p class="tomyum-panel__hint">
-                Inspect which machine, client build, OpenTabletDriver tablet &amp; filters, and anti-cheat session state produced any lazer or stable score.
-                Searching an older Score ID or URL that predates live provenance recording automatically correlates historical score records, device hashes, flag history, Circleguard checks, and staff logs (±30 min).
+                Verification shows the recorded client verdict. Raw observations and nearby activity are separate.
+                A matching nearby observation can repeat the same signal. Open the timeline for details.
+                Paste the full score URL to distinguish website, legacy and Relax or Autopilot IDs.
+                Historical results use nearby logs and device records only when there is no submission snapshot.
             </p>
             <form method="GET" action="{{ route('panel.admin.anticheat.replays') }}">
                 <div class="replay-prov__grid">
@@ -102,9 +80,13 @@
                     </label>
                 </div>
                 <div class="tomyum-panel__row" style="margin-top: 12px; gap: 12px; align-items: center; flex-wrap: wrap">
-                    <label style="display: inline-flex; align-items: center; gap: 6px; cursor: pointer">
-                        <input type="checkbox" name="flagged" value="1" @checked(!empty($filters['flagged']))>
-                        Flagged / Detections at play time only
+                    <label class="tomyum-panel__field">
+                        Verification and review
+                        <select class="input-text" name="review">
+                            @foreach (App\Libraries\TomYumReplayReview::FILTERS as $key => $label)
+                                <option value="{{ $key }}" @selected($reviewFilter === $key)>{{ $label }}</option>
+                            @endforeach
+                        </select>
                     </label>
                     <button class="btn-osu-big btn-osu-big--rounded-thin" type="submit"><i class="fas fa-search"></i>Search replays</button>
                     @if ($baseQuery !== [])
@@ -130,7 +112,7 @@
 
         @if ($inspected !== null)
             @php
-                [$insBadgeClass, $insBadgeLabel, $insMobileEnv] = $verdictBadge($inspected['ac_verdict'], (int) $inspected['ac_findings'], (bool) $inspected['flagged_at_time']);
+                $insReview = App\Libraries\TomYumReplayReview::present($inspected);
                 $insInput = $inspected['input_details'] ?? [];
                 $insSnap = $inspected['ac_snapshot'] ?? [];
                 $insPlayedAt = $inspected['created_at'];
@@ -140,14 +122,14 @@
                     <h2 style="margin: 0">
                         <i class="fas fa-microscope"></i>
                         Score #{{ $inspected['score_id'] }}
+                        @if (isset($inspected['mode_score_id']) && $inspected['mode_score_id'] !== $inspected['score_id'])
+                            <span class="tomyum-panel__muted">(mode #{{ $inspected['mode_score_id'] }})</span>
+                        @endif
                         @if (!empty($inspected['website_score_id']) && $inspected['website_score_id'] !== $inspected['score_id'])
                             <span class="tomyum-panel__muted">(web #{{ $inspected['website_score_id'] }})</span>
                         @endif
                         <span class="tomyum-panel__badge">{{ strtoupper($inspected['score_source']) }}</span>
-                        <span class="tomyum-panel__badge {{ $insBadgeClass }}">{{ $insBadgeLabel }}</span>
-                        @if ($insMobileEnv)
-                            <span class="tomyum-panel__badge" title="Log-only mobile environment indicator; never restricts">mobile env</span>
-                        @endif
+                        <span class="tomyum-panel__badge {{ $insReview['tone'] === '' ? '' : 'tomyum-panel__badge--'.$insReview['tone'] }}">{{ $insReview['label'] }}</span>
                         @if (!empty($inspected['is_historical']))
                             <span class="tomyum-panel__badge" title="Dynamically correlated from historical tables & logs">HISTORICAL</span>
                         @endif
@@ -172,7 +154,7 @@
                 <p class="tomyum-panel__hint" style="margin-top: 6px">
                     Played by <a href="{{ route('users.show', ['user' => $inspected['user_id']]) }}"><strong>{{ $inspected['username'] }}</strong></a>
                     @if ($inspected['user_restricted'])
-                        <span class="tomyum-panel__badge tomyum-panel__badge--error">RESTRICTED</span>
+                        <span class="tomyum-panel__badge tomyum-panel__badge--error">ACCOUNT RESTRICTED</span>
                     @endif
                     on
                     @if ($inspected['beatmap_id'] > 0)
@@ -251,7 +233,7 @@
                                             <a href="{{ route('panel.admin.users.show', ['user' => $oa['user_id']]) }}"><strong>{{ $oa['username'] }}</strong></a>
                                             <span class="tomyum-panel__muted">#{{ $oa['user_id'] }}</span>
                                             @if (!empty($oa['restricted']))
-                                                <span class="tomyum-panel__badge tomyum-panel__badge--error">RESTRICTED</span>
+                                                <span class="tomyum-panel__badge tomyum-panel__badge--error">ACCOUNT RESTRICTED</span>
                                             @endif
                                             @if (($oa['score_count'] ?? 0) > 0)
                                                 <a href="{{ route('panel.admin.anticheat.replays', ['player' => $oa['user_id'], 'machine' => $inspected['machine_id_hash']]) }}" class="tomyum-panel__muted">({{ $oa['score_count'] }} plays)</a>
@@ -365,14 +347,31 @@
                         <h3><i class="fas fa-shield-alt"></i> Anti-Cheat Snapshot @ Submission</h3>
                         <div class="tomyum-panel__facts">
                             <div class="tomyum-panel__fact">
-                                <span class="tomyum-panel__kicker">Verdict</span>
-                                <span class="tomyum-panel__fact-value">
-                                    <span class="tomyum-panel__badge {{ $insBadgeClass }}">{{ $insBadgeLabel }}</span>
-                                    @if ($insMobileEnv)
-                                        <span class="tomyum-panel__badge" title="Log-only mobile environment indicator">mobile env</span>
-                                    @endif
-                                </span>
+                                <span class="tomyum-panel__kicker">Verification and observations</span>
+                                @include('panel.admin._replay_review', ['review' => $insReview])
                             </div>
+                            <div class="tomyum-panel__fact">
+                                <span class="tomyum-panel__kicker">Score review</span>
+                                <span class="tomyum-panel__fact-value">{{ $insReview['action'] ?? 'No hold recorded' }}</span>
+                                @if (($inspected['hold_status'] ?? null) === 'held' && !empty($inspected['hold_expires_at']))
+                                    @php
+                                        $deadline = $inspected['hold_expires_at'];
+                                        $expiryWarning = App\Libraries\TomYumReplayReview::expiryWarning($deadline);
+                                    @endphp
+                                    <div>Review deadline {{ Carbon\Carbon::parse($deadline, 'UTC')->format('Y-m-d H:i') }} UTC</div>
+                                    @if ($expiryWarning !== null)
+                                        <span class="tomyum-panel__badge tomyum-panel__badge--warn">{{ $expiryWarning }}</span>
+                                    @endif
+                                @endif
+                            </div>
+                            @if ($insReview['activity'] !== [])
+                                <div class="tomyum-panel__fact">
+                                    <span class="tomyum-panel__kicker">Nearby activity at submission</span>
+                                    @foreach ($insReview['activity'] as $event)
+                                        <div><code>{{ $event }}</code></div>
+                                    @endforeach
+                                </div>
+                            @endif
                             <div class="tomyum-panel__fact">
                                 <span class="tomyum-panel__kicker">Guard / pkms Build</span>
                                 <span class="tomyum-panel__fact-value"><code>{{ $inspected['ac_guard_build'] ?? '—' }}</code></span>
@@ -382,7 +381,7 @@
                                 <span class="tomyum-panel__fact-value">
                                     <code>{{ sprintf('0x%X', (int) $inspected['ac_findings']) }}</code>
                                     @if (empty($inspected['ac_decoded_findings']))
-                                        <span class="tomyum-panel__badge tomyum-panel__badge--success">clean</span>
+                                        <span class="tomyum-panel__badge">No observations recorded</span>
                                     @endif
                                 </span>
                             </div>
@@ -400,10 +399,10 @@
                                 <div style="display: flex; flex-direction: column; gap: 5px; margin-top: 5px">
                                     @foreach ($inspected['ac_decoded_findings'] as $df)
                                         @php
-                                            $dfClass = match ($df['severity']) {
+                                            $dfClass = match (in_array($inspected['ac_verdict'], ['verified', 'pkms_verified'], true) ? 'info' : $df['severity']) {
                                                 'error' => 'tomyum-panel__badge--error',
                                                 'warn' => 'tomyum-panel__badge--warn',
-                                                default => '', // 'info' (0x08000000 mobile env) -> neutral grey badge
+                                                default => '',
                                             };
                                         @endphp
                                         <div>
@@ -476,7 +475,12 @@
                                             <code>{{ $ev['at']->format('H:i:s') }} UTC</code>
                                             <div class="replay-prov__sub">{{ $offsetStr }} from submit</div>
                                         </td>
-                                        <td><span class="tomyum-panel__badge {{ $evBadge }}">{{ $ev['badge'] }}</span></td>
+                                        <td>
+                                            <span class="tomyum-panel__badge {{ $evBadge }}">{{ $ev['badge'] }}</span>
+                                            @if (isset($ev['session_group']))
+                                                <div class="replay-prov__sub">Session {{ $ev['session_group'] }}</div>
+                                            @endif
+                                        </td>
                                         <td style="word-break: break-word">
                                             {{ $ev['summary'] }}
                                             @if (present($ev['details']))
@@ -516,20 +520,20 @@
                             <th style="width: 145px">Source / Client</th>
                             <th style="width: 135px">Machine</th>
                             <th style="width: 210px">Tablet / Filters</th>
-                            <th style="width: 150px">AC @ Play Time</th>
+                            <th style="width: 180px">Verification and review</th>
                             <th style="width: 90px"></th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach ($rows as $row)
                             @php
-                                [$rBadgeClass, $rBadgeLabel, $rMobileEnv] = $verdictBadge($row['ac_verdict'], (int) $row['ac_findings'], (bool) $row['flagged_at_time']);
+                                $rowReview = App\Libraries\TomYumReplayReview::present($row);
                                 $isInspected = $inspected !== null
                                     && (($row['id'] !== null && ($inspected['id'] ?? null) === $row['id'])
                                         || ($row['id'] === null && $inspected['score_id'] === $row['score_id'] && $inspected['score_source'] === $row['score_source']));
                                 $inspectParams = $row['id'] !== null
                                     ? array_merge($baseQuery, ['inspect' => $row['id']])
-                                    : array_merge($baseQuery, ['score_id' => $row['score_id'], 'source' => $row['score_source']]);
+                                    : $baseQuery;
                                 $rowUinput = $row['input_details']['uinput'] ?? [];
                             @endphp
                             <tr class="{{ $isInspected ? 'replay-prov__row--active' : '' }}">
@@ -550,7 +554,7 @@
                                     <a href="{{ route('users.show', ['user' => $row['user_id']]) }}"><strong>{{ $row['username'] }}</strong></a>
                                     <a href="{{ route('panel.admin.users.show', ['user' => $row['user_id']]) }}" class="tomyum-panel__muted" title="Admin user panel"><i class="fas fa-user-cog"></i></a>
                                     @if ($row['user_restricted'])
-                                        <div><span class="tomyum-panel__badge tomyum-panel__badge--error">RESTRICTED</span></div>
+                                        <div><span class="tomyum-panel__badge tomyum-panel__badge--error">ACCOUNT RESTRICTED</span></div>
                                     @endif
                                 </td>
                                 <td class="replay-prov__wrap">
@@ -601,10 +605,7 @@
                                     @endif
                                 </td>
                                 <td>
-                                    <span class="tomyum-panel__badge {{ $rBadgeClass }}">{{ $rBadgeLabel }}</span>
-                                    @if ($rMobileEnv)
-                                        <span class="tomyum-panel__badge" title="Log-only mobile environment indicator">mobile env</span>
-                                    @endif
+                                    @include('panel.admin._replay_review', ['review' => $rowReview])
                                     @if (present($row['ac_guard_build']))
                                         <div class="replay-prov__sub"><code>{{ $row['ac_guard_build'] }}</code></div>
                                     @endif

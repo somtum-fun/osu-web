@@ -7,12 +7,14 @@ declare(strict_types=1);
 
 namespace App\Libraries;
 
+use App\Enums\Ruleset;
 use App\Models\Beatmap;
 use App\Models\Build;
 use App\Models\ScoreToken;
 use App\Models\Solo\Score as SoloScore;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -143,6 +145,8 @@ class TomYumScoreProvenance
             $vHash = $request->input('version_hash');
             $fHash = $request->input('files_hash');
             Cache::put(static::TOKEN_CACHE_PREFIX.$tokenId, [
+                'user_id' => (int) $token->user_id,
+                'shared_api_version' => $request->attributes->get('tomyum_shared_api_version'),
                 'version_hash' => is_string($vHash) && $vHash !== '' ? substr(strtolower(trim($vHash)), 0, 64) : null,
                 'files_hash' => is_string($fHash) && $fHash !== '' ? substr(trim($fHash), 0, 128) : null,
                 'client_hashes' => TomYumLazerClient::hashesFrom($request),
@@ -151,6 +155,17 @@ class TomYumScoreProvenance
         } catch (\Throwable) {
             // Never interfere with score token creation.
         }
+    }
+
+    /** A score PUT carries a token ID instead of the version hash sent at play start. */
+    public static function sharedBuildForToken(int $tokenId, int $userId, int $apiVersion): ?string
+    {
+        $ctx = Cache::get(static::TOKEN_CACHE_PREFIX.$tokenId);
+        if (($ctx['user_id'] ?? null) !== $userId || ($ctx['shared_api_version'] ?? null) !== $apiVersion) {
+            return null;
+        }
+
+        return $ctx['version_hash'] ?? null;
     }
 
     /**
@@ -541,7 +556,7 @@ class TomYumScoreProvenance
                     $severity = match ($tier) {
                         'restrict' => 'error',
                         'info' => 'info',
-                        'shadow' => 'warn',
+                        'shadow' => 'info',
                         default => 'warn',
                     };
                     $decoded[] = [
@@ -569,55 +584,128 @@ class TomYumScoreProvenance
         return $decoded;
     }
 
-    /**
-     * Parses a user-entered Score ID or Score URL (supporting /scores/123, /scores/osu/123, /scores/rx/68394, /scores/mode/68394,
-     * and mode-offset numbers >= 10_000_000_000 or >= 1_000_000_000_000).
-     *
-     * @return ?array{id: int, mode_hint: bool}
-     */
+    /** @return ?array{id: int, kind: string, ruleset: ?int} */
     public static function parseScoreQuery(?string $raw): ?array
     {
-        if (!is_string($raw) || trim($raw) === '') {
+        $text = trim($raw ?? '');
+        $kind = 'number';
+        $ruleset = null;
+        if (preg_match('~^(?:https?://[^/?#]+)?(?:/api/v2)?/scores/(?:(rx|ap|mode|osu|taiko|catch|fruits|mania)/)?([0-9]+)(?:/download)?/?(?:[?#].*)?$~iD', $text, $match)) {
+            $prefix = strtolower($match[1]);
+            $ruleset = Ruleset::tryFromName($prefix)?->value;
+            $kind = $ruleset !== null ? 'legacy' : ($prefix === '' ? 'web' : 'mode');
+            $text = $match[2];
+        }
+
+        $number = ltrim(ltrim($text, '#'), '0');
+        if (!ctype_digit($number) || (string) (int) $number !== $number) {
             return null;
         }
-        $s = trim($raw);
-        if (preg_match('~/scores/(?:(rx|ap|mode)/)?(?:[a-z0-9_-]+/)?(\d+)~i', $s, $m) === 1) {
-            $num = (int) $m[2];
-            $modeHint = !empty($m[1]);
-            if ($num >= TomYumModeScores::ID_OFFSET) {
-                return ['id' => $num - TomYumModeScores::ID_OFFSET, 'mode_hint' => true];
+        $id = (int) $number;
+        foreach ([TomYumModeScores::ID_OFFSET, TomYumCircleguardChecks::MODE_SCORE_OFFSET] as $offset) {
+            if ($id >= $offset && $ruleset === null) {
+                $id -= $offset;
+                $kind = 'mode';
+                break;
             }
-
-            return $num > 0 ? ['id' => $num, 'mode_hint' => $modeHint] : null;
         }
 
-        $s = ltrim($s, '#');
-        if (ctype_digit($s)) {
-            $num = (int) $s;
-            if ($num >= TomYumModeScores::ID_OFFSET) {
-                return ['id' => $num - TomYumModeScores::ID_OFFSET, 'mode_hint' => true];
-            }
-            if ($num >= TomYumCircleguardChecks::MODE_SCORE_OFFSET && $num < TomYumModeScores::ID_OFFSET) {
-                return ['id' => $num - TomYumCircleguardChecks::MODE_SCORE_OFFSET, 'mode_hint' => true];
-            }
+        return $id > 0 ? compact('id', 'kind', 'ruleset') : null;
+    }
 
-            return $num > 0 ? ['id' => $num, 'mode_hint' => false] : null;
+    /**
+     * Website URLs identify scores.id. A legacy URL identifies a ruleset and legacy id.
+     * RX and AP use TomYum ids, including for lazer plays recorded under the website id.
+     * Never match an unrelated website score just because its number equals a mode id.
+     */
+    private static function resolveScore(?User $actor, array $parsed): array
+    {
+        ['id' => $id, 'kind' => $kind, 'ruleset' => $ruleset] = $parsed;
+        $server = null;
+        $web = null;
+        if ($kind === 'legacy') {
+            $web = DB::table('scores')->where('ruleset_id', $ruleset)->where('legacy_score_id', $id)->first();
+        } elseif ($kind !== 'mode') {
+            $web = DB::table('scores')->where('id', $id)->first();
         }
 
-        return null;
+        // Bare ids can identify older stable records too. Prefer existing local records over a remote guess.
+        if ($kind === 'mode' || ($kind === 'number' && $web === null && !DB::table(static::TABLE)->where('score_id', $id)->exists())) {
+            try {
+                $response = (new TomYumAdmin($actor))->withTimeout(4)->get("/scores/{$id}");
+                $data = $response->successful() ? $response->json() : null;
+            } catch (\Throwable) {
+                $data = null;
+            }
+            if (is_array($data) && (int) ($data['id'] ?? 0) === $id && isset($data['userId'], $data['beatmapId'], $data['rulesetId'], $data['fromLazer'], $data['mode'])) {
+                $server = $data;
+                $isMode = in_array((int) $server['mode'], [4, 5, 6, 8], true);
+                if ($kind === 'mode' && !$isMode) {
+                    return ['problem' => 'That score is not a Relax or Autopilot play.'];
+                }
+                $webId = (int) ($server['osuWebScoreId'] ?? 0);
+                if ($webId > 0) {
+                    $web = DB::table('scores')->where('id', $webId)->first();
+                    if ($web !== null && ((int) $web->user_id !== (int) $server['userId']
+                        || (int) $web->beatmap_id !== (int) $server['beatmapId']
+                        || (int) $web->ruleset_id !== (int) $server['rulesetId']
+                        || (int) $web->legacy_score_id !== ($server['fromLazer'] ? 0 : $id))) {
+                        return ['problem' => 'The linked website score does not match the game server record.'];
+                    }
+                }
+            } elseif ($kind === 'mode') {
+                return ['problem' => 'Could not resolve this Relax or Autopilot score. Try its website score ID.'];
+            }
+        }
+
+        return compact('id', 'kind', 'ruleset', 'server', 'web');
+    }
+
+    private static function matchScore(Builder $query, array $score): void
+    {
+        ['id' => $id, 'kind' => $kind, 'ruleset' => $ruleset, 'server' => $server, 'web' => $web] = $score;
+        if ($server !== null) {
+            $lazer = $server['fromLazer'];
+            $query->where('p.score_source', $lazer ? 'lazer' : 'stable')
+                ->where('p.score_id', $lazer ? (int) ($server['osuWebScoreId'] ?? 0) : $id)
+                ->where('p.user_id', $server['userId'])
+                ->where('p.beatmap_id', $server['beatmapId'])
+                ->where('p.ruleset_id', $server['rulesetId']);
+
+            return;
+        }
+
+        // A bare number can refer to more than one source. Show all direct matches and require a choice.
+        $query->where(function (Builder $matches) use ($id, $kind, $ruleset, $web) {
+            if ($kind === 'number') {
+                $matches->where('p.score_id', $id);
+            }
+            if ($web !== null) {
+                $matches->orWhere(fn ($q) => $q
+                    ->where('p.score_source', $web->legacy_score_id ? 'stable' : 'lazer')
+                    ->where('p.score_id', $web->legacy_score_id ?: $web->id)
+                    ->where('p.ruleset_id', $web->ruleset_id)
+                    ->where('p.user_id', $web->user_id)
+                    ->where('p.beatmap_id', $web->beatmap_id));
+            } elseif ($kind === 'legacy') {
+                $matches->where('p.score_source', 'stable')->where('p.score_id', $id)->where('p.ruleset_id', $ruleset);
+            } elseif ($kind === 'web') {
+                $matches->where('p.score_source', 'lazer')->where('p.score_id', $id);
+            }
+        });
     }
 
     /**
      * Searches recorded provenance rows (and falls back to historical score correlation when a specific score_id is queried).
      *
-     * @param array{score?: ?string, source?: string, player?: ?string, machine?: ?string, family?: string, flagged?: bool, inspect?: ?int} $filters
+     * @param array{score?: ?string, source?: string, player?: ?string, machine?: ?string, family?: string, review?: string, flagged?: bool, inspect?: ?int} $filters
      * @return array{rows: list<array<string, mixed>>, inspected: ?array<string, mixed>, resolved_player: ?User, problem: ?string}
      */
     public static function searchForAdmin(?User $actor, array $filters, int $limit = 60): array
     {
         static::ensureTable();
 
-        $scoreQueryRaw = presence(trim((string) ($filters['score'] ?? '')));
+        $scoreQueryRaw = presence(trim((string) ($filters['score'] ?? $filters['inspect_score_id'] ?? '')));
         $parsedScore = static::parseScoreQuery($scoreQueryRaw);
         if ($scoreQueryRaw !== null && $parsedScore === null) {
             return [
@@ -628,7 +716,7 @@ class TomYumScoreProvenance
             ];
         }
 
-        $source = strtolower((string) ($filters['source'] ?? 'all'));
+        $source = strtolower((string) ($filters['source'] ?? $filters['inspect_source'] ?? 'all'));
         if (!in_array($source, ['all', 'lazer', 'stable'], true)) {
             $source = 'all';
         }
@@ -651,9 +739,18 @@ class TomYumScoreProvenance
 
         $machine = presence(strtolower(trim((string) ($filters['machine'] ?? ''))));
         $family = strtolower(trim((string) ($filters['family'] ?? 'all')));
-        $flaggedOnly = (bool) ($filters['flagged'] ?? false);
+        $review = TomYumReplayReview::filter($filters);
 
         $query = DB::table(static::TABLE.' AS p')->orderByDesc('p.id');
+        $resolvedScore = $parsedScore === null ? null : static::resolveScore($actor, $parsedScore);
+        $snapshotQuery = null;
+        if ($resolvedScore !== null) {
+            if (isset($resolvedScore['problem'])) {
+                return ['rows' => [], 'inspected' => null, 'resolved_player' => $resolvedPlayer, 'problem' => $resolvedScore['problem']];
+            }
+            static::matchScore($query, $resolvedScore);
+            $snapshotQuery = clone $query;
+        }
 
         if ($source !== 'all') {
             $query->where('p.score_source', $source);
@@ -671,39 +768,35 @@ class TomYumScoreProvenance
                 $query->where('p.client_family', $family);
             }
         }
-        if ($flaggedOnly) {
-            $query->where('p.flagged_at_time', 1);
-        }
-
-        if ($parsedScore !== null) {
-            $sid = $parsedScore['id'];
-            // Resolve website score -> legacy_score_id bridge so pasting a mirrored stable score's website URL finds its stable provenance row.
-            $legacyId = DB::table('scores')->where('id', $sid)->value('legacy_score_id');
-            $query->where(function ($q) use ($sid, $legacyId) {
-                $q->where('p.score_id', $sid);
-                if ($legacyId !== null && (int) $legacyId > 0) {
-                    $q->orWhere(function ($sq) use ($legacyId) {
-                        $sq->where('p.score_source', 'stable')->where('p.score_id', (int) $legacyId);
-                    });
-                }
-            });
-        }
+        TomYumReplayReview::withReview($query);
+        TomYumReplayReview::apply($query, $review);
 
         $dbRows = $query->limit(min(max($limit, 1), 150))->get()->all();
         $rows = static::enrichProvenanceRows($dbRows);
 
-        // Historical score fallback when staff searches a specific score ID that predates tomyum_score_provenance!
-        if ($rows === [] && $parsedScore !== null) {
-            $historical = static::loadHistoricalScore($actor, $parsedScore['id'], $source, $parsedScore['mode_hint']);
-            if ($historical !== null) {
+        // A filtered-out snapshot must never turn into a reconstructed play.
+        if ($rows === [] && $resolvedScore !== null && $review === 'all' && $machine === null
+            && !$snapshotQuery->exists()) {
+            $historical = static::loadHistoricalScore($actor, $resolvedScore, $source);
+            if ($historical !== null
+                && ($resolvedPlayer === null || $historical['user_id'] === (int) $resolvedPlayer->getKey())
+                && ($family === 'all' || $family === '' || $family === $historical['client_family']
+                    || ($family === 'partner' && str_starts_with($historical['client_family'], 'partner:')))) {
                 $rows = [$historical];
+            }
+        }
+
+        $server = $resolvedScore['server'] ?? null;
+        if ($rows !== [] && $server !== null && (int) $server['mode'] >= 4) {
+            $rows[0]['mode_score_id'] = (int) $server['id'];
+            if (!$rows[0]['website_score_id']) {
+                $rows[0]['score_url'] = route('scores.tomyum', ['score' => $server['id']]);
+                $rows[0]['replay_url'] = !empty($server['hasReplay']) ? route('scores.tomyum.download', ['score' => $server['id']]) : null;
             }
         }
 
         $inspected = null;
         $inspectId = isset($filters['inspect']) && is_numeric($filters['inspect']) ? (int) $filters['inspect'] : null;
-        $inspectScoreId = isset($filters['inspect_score_id']) && is_numeric($filters['inspect_score_id']) ? (int) $filters['inspect_score_id'] : null;
-        $inspectSource = strtolower((string) ($filters['inspect_source'] ?? $source));
 
         if ($inspectId !== null && $inspectId > 0) {
             foreach ($rows as $r) {
@@ -713,27 +806,11 @@ class TomYumScoreProvenance
                 }
             }
             if ($inspected === null) {
-                $single = DB::table(static::TABLE.' AS p')->where('p.id', $inspectId)->first();
+                $single = (clone $query)->where('p.id', $inspectId)->first();
                 if ($single !== null) {
                     $enriched = static::enrichProvenanceRows([$single]);
                     if ($enriched !== []) {
                         $inspected = static::buildDetailedInspection($actor, $enriched[0]);
-                    }
-                }
-            }
-        } elseif ($inspectScoreId !== null && $inspectScoreId > 0) {
-            foreach ($rows as $r) {
-                if ((int) $r['score_id'] === $inspectScoreId || (int) ($r['website_score_id'] ?? 0) === $inspectScoreId) {
-                    $inspected = static::buildDetailedInspection($actor, $r);
-                    break;
-                }
-            }
-            if ($inspected === null) {
-                $hist = static::loadHistoricalScore($actor, $inspectScoreId, in_array($inspectSource, ['lazer', 'stable'], true) ? $inspectSource : 'all', false);
-                if ($hist !== null) {
-                    $inspected = static::buildDetailedInspection($actor, $hist);
-                    if ($rows === []) {
-                        $rows = [$hist];
                     }
                 }
             }
@@ -747,7 +824,7 @@ class TomYumScoreProvenance
             'inspected' => $inspected,
             'resolved_player' => $resolvedPlayer,
             'problem' => ($parsedScore !== null && $rows === [])
-                ? "No score or replay #{".$parsedScore['id']."} was found in lazer or stable tables."
+                ? 'No score or replay #'.$parsedScore['id'].' matched these filters.'
                 : null,
         ];
     }
@@ -817,8 +894,9 @@ class TomYumScoreProvenance
 
         $mirroredStableScores = $stableIds === [] ? collect() : DB::table('scores')
             ->whereIn('legacy_score_id', $stableIds)
-            ->get(['id', 'legacy_score_id', 'has_replay', 'ranked', 'rank', 'accuracy'])
-            ->keyBy('legacy_score_id');
+            ->orderByDesc('id')
+            ->get(['id', 'legacy_score_id', 'user_id', 'beatmap_id', 'ruleset_id', 'has_replay'])
+            ->groupBy('legacy_score_id');
 
         $out = [];
         foreach ($dbRows as $r) {
@@ -847,10 +925,12 @@ class TomYumScoreProvenance
                     $replayUrl = route('scores.download', ['score' => $websiteScoreId]);
                 }
             } else {
-                $ms = $mirroredStableScores[(int) $r->score_id] ?? null;
-                $recordedWebId = isset($inputDetails['osu_web_score_id']) && is_numeric($inputDetails['osu_web_score_id'])
-                    ? (int) $inputDetails['osu_web_score_id']
-                    : ($ms !== null ? (int) $ms->id : null);
+                $linkedId = (int) ($inputDetails['osu_web_score_id'] ?? 0);
+                $ms = $mirroredStableScores->get((int) $r->score_id)?->first(fn ($score) =>
+                    (int) $score->user_id === $uid && (int) $score->beatmap_id === $bid
+                    && (int) $score->ruleset_id === (int) $r->ruleset_id
+                    && ($linkedId <= 0 || (int) $score->id === $linkedId));
+                $recordedWebId = $linkedId > 0 ? $linkedId : ($ms !== null ? (int) $ms->id : null);
                 if ($recordedWebId !== null && $recordedWebId > 0) {
                     $websiteScoreId = $recordedWebId;
                     $scoreUrl = route('scores.show', ['score' => $recordedWebId]);
@@ -906,6 +986,8 @@ class TomYumScoreProvenance
                 'ac_guard_build' => $r->ac_guard_build,
                 'ac_snapshot' => $acSnapshot,
                 'flagged_at_time' => (bool) $r->flagged_at_time,
+                'hold_status' => $r->hold_status ?? null,
+                'hold_expires_at' => $r->hold_expires_at ?? null,
                 'created_at' => Carbon::parse($r->created_at, 'UTC'),
             ];
         }
@@ -919,13 +1001,10 @@ class TomYumScoreProvenance
      *
      * @return ?array<string, mixed>
      */
-    public static function loadHistoricalScore(?User $actor, int $scoreId, string $sourceFilter = 'all', bool $modeHint = false): ?array
+    private static function loadHistoricalScore(?User $actor, array $score, string $sourceFilter): ?array
     {
-        $webRow = null;
-        if (!$modeHint) {
-            $webRow = DB::table('scores')->where('id', $scoreId)->first();
-        }
-        if ($webRow === null && $sourceFilter !== 'lazer') {
+        ['id' => $scoreId, 'kind' => $kind, 'web' => $webRow, 'server' => $ts] = $score;
+        if ($kind === 'number' && $webRow === null && $ts === null && $sourceFilter !== 'lazer') {
             $webRow = DB::table('scores')->where('legacy_score_id', $scoreId)->first();
         }
 
@@ -945,7 +1024,7 @@ class TomYumScoreProvenance
                 fn ($a) => is_string($a) && ($isStable ? $a !== 'CL' : true)
             ));
 
-            $clientFamily = $isStable ? 'stable' : 'tumthai';
+            $clientFamily = $isStable ? 'stable' : 'lazer-other';
             $clientVersion = null;
             if ($isStable) {
                 $sc = DB::table('tomyum_score_clients')->where('score_id', $webRow->id)->first();
@@ -991,43 +1070,42 @@ class TomYumScoreProvenance
             );
         }
 
-        // Try TomYum /_admin/scores/{id} (covers Relax/Autopilot, held, failed, or unmirrored stable plays) + legacy osu_scores*_high fallback.
-        if ($sourceFilter !== 'lazer') {
-            try {
-                $resp = (new TomYumAdmin($actor))->withTimeout(4)->get("/scores/{$scoreId}");
-                if ($resp->successful() && is_array($ts = $resp->json())) {
-                    $kind = (string) ($ts['clientKind'] ?? '');
-                    $cBuild = $ts['clientBuild'] ?? null;
-                    $clientFamily = match ($kind) {
-                        'somtum-client' => 'somtum-stable',
-                        'legacy' => 'legacy-stable',
-                        default => (is_string($cBuild) && stripos($cBuild, 'somtum') !== false ? 'somtum-stable' : 'stable'),
-                    };
-                    $webId = isset($ts['osuWebScoreId']) && is_numeric($ts['osuWebScoreId']) ? (int) $ts['osuWebScoreId'] : null;
-                    $mode = (int) ($ts['mode'] ?? 0);
-
-                    return static::finalizeHistoricalEntry(
-                        actor: $actor,
-                        scoreSource: !empty($ts['fromLazer']) ? 'lazer' : 'stable',
-                        scoreId: (int) ($ts['id'] ?? $scoreId),
-                        websiteScoreId: $webId,
-                        tokenId: null,
-                        userId: (int) $ts['userId'],
-                        beatmapId: (int) $ts['beatmapId'],
-                        rulesetId: (int) ($ts['rulesetId'] ?? ($mode % 4)),
-                        modsSummary: (string) ($ts['modsSummary'] ?? 'NM'),
-                        pp: isset($ts['pp']) && is_numeric($ts['pp']) ? (float) $ts['pp'] : null,
-                        passed: (bool) ($ts['passed'] ?? true),
-                        hasReplay: (bool) ($ts['hasReplay'] ?? false),
-                        isModeScore: $mode >= 4 && $webId === null,
-                        clientFamily: $clientFamily,
-                        clientVersion: is_string($cBuild) ? $cBuild : null,
-                        playedAt: Carbon::parse($ts['submittedAt'] ?? 'now', 'UTC'),
-                    );
-                }
-            } catch (\Throwable) {
+        if ($ts !== null) {
+            $actualSource = $ts['fromLazer'] ? 'lazer' : 'stable';
+            if ($sourceFilter !== 'all' && $sourceFilter !== $actualSource) {
+                return null;
             }
+            $kind = (string) ($ts['clientKind'] ?? '');
+            $cBuild = $ts['clientBuild'] ?? null;
+            $clientFamily = $ts['fromLazer'] ? 'lazer-other' : match ($kind) {
+                'somtum-client' => 'somtum-stable',
+                'legacy' => 'legacy-stable',
+                default => (is_string($cBuild) && stripos($cBuild, 'somtum') !== false ? 'somtum-stable' : 'stable'),
+            };
+            $webId = isset($ts['osuWebScoreId']) && is_numeric($ts['osuWebScoreId']) ? (int) $ts['osuWebScoreId'] : null;
+            $mode = (int) ($ts['mode'] ?? 0);
 
+            return static::finalizeHistoricalEntry(
+                actor: $actor,
+                scoreSource: $actualSource,
+                scoreId: $ts['fromLazer'] && $webId ? $webId : $scoreId,
+                websiteScoreId: $webId,
+                tokenId: null,
+                userId: (int) $ts['userId'],
+                beatmapId: (int) $ts['beatmapId'],
+                rulesetId: (int) ($ts['rulesetId'] ?? ($mode % 4)),
+                modsSummary: (string) ($ts['modsSummary'] ?? 'NM'),
+                pp: isset($ts['pp']) && is_numeric($ts['pp']) ? (float) $ts['pp'] : null,
+                passed: (bool) ($ts['passed'] ?? true),
+                hasReplay: (bool) ($ts['hasReplay'] ?? false),
+                isModeScore: $mode >= 4 && $webId === null,
+                clientFamily: $clientFamily,
+                clientVersion: is_string($cBuild) ? $cBuild : null,
+                playedAt: Carbon::parse($ts['submittedAt'] ?? 'now', 'UTC'),
+            );
+        }
+
+        if ($sourceFilter !== 'lazer' && $kind !== 'web') {
             foreach ([
                 0 => 'osu_scores_high',
                 1 => 'osu_scores_taiko_high',
@@ -1035,7 +1113,7 @@ class TomYumScoreProvenance
                 3 => 'osu_scores_mania_high',
             ] as $rId => $legacyTable) {
                 try {
-                    if (!Schema::hasTable($legacyTable)) {
+                    if (($score['ruleset'] !== null && $score['ruleset'] !== $rId) || !Schema::hasTable($legacyTable)) {
                         continue;
                     }
                     $lRow = DB::table($legacyTable)->where('score_id', $scoreId)->first();
@@ -1178,18 +1256,24 @@ class TomYumScoreProvenance
                 'limit' => 50,
             ]);
             if ($fhResp->successful()) {
+                $sessionNumbers = [];
                 foreach ((array) ($fhResp->json('entries') ?? []) as $e) {
                     if (!is_array($e)) {
                         continue;
                     }
                     $findings = (int) ($e['findings'] ?? 0);
                     $at = Carbon::parse($e['firstSeenAt'] ?? $centerUtc, 'UTC');
-                    $nonEnv = ($findings & 0xFFFFFFFF) & ~0x08000000;
+                    $mobileInfo = ($e['source'] ?? '') === 'guard' ? TomYumReplayReview::MOBILE_INFO : 0;
+                    $other = ($findings & 0xFFFFFFFF) & ~$mobileInfo;
+                    // Group observations in this timeline without exposing any session identifier.
+                    $session = (string) ($e['sessionId'] ?? '');
+                    $group = $session === '' ? null : ($sessionNumbers[$session] ??= count($sessionNumbers) + 1);
                     $events[] = [
                         'at' => $at,
                         'kind' => 'flag_history',
+                        'session_group' => $group,
                         'badge' => strtoupper((string) ($e['source'] ?? 'AC')).($findings === 0 ? ' CLEAN' : sprintf(' 0x%X', $findings)),
-                        'severity' => $findings === 0 ? 'success' : ($nonEnv === 0 ? 'info' : 'error'),
+                        'severity' => $findings === 0 ? 'success' : ($other === 0 ? 'info' : 'warn'),
                         'summary' => sprintf(
                             '%s (%s) — %s%s',
                             $e['buildId'] ?? 'session',
@@ -1229,7 +1313,10 @@ class TomYumScoreProvenance
                         'at' => $at,
                         'kind' => 'staff_log',
                         'badge' => $action,
-                        'severity' => $isSevere ? 'error' : 'warn',
+                        'severity' => match ($action) {
+                            'score.pkms_findings', 'score.pkms_grace', 'pkms.wave_removed', 'user.unrestrict' => 'info',
+                            default => $isSevere ? 'error' : 'warn',
+                        },
                         'summary' => (string) ($entry['summary'] ?? $action),
                         'details' => presence($entry['result'] ?? null),
                         'link' => route('panel.admin.log', ['player' => $userId, 'kind' => $action]),
@@ -1266,11 +1353,9 @@ class TomYumScoreProvenance
         // 4. Circleguard checks (exact score match OR ±windowMinutes for this user).
         try {
             if (TomYumCircleguardChecks::ready()) {
-                $candidateScoreIds = array_values(array_unique(array_filter([
-                    $websiteScoreId,
-                    $scoreId,
-                    $scoreSource === 'stable' ? (TomYumCircleguardChecks::MODE_SCORE_OFFSET + $scoreId) : null,
-                ])));
+                // Circleguard uses the website id, or an offset for server-only stable mode plays.
+                $candidateScoreIds = $websiteScoreId !== null ? [$websiteScoreId]
+                    : ($scoreSource === 'stable' ? [TomYumCircleguardChecks::MODE_SCORE_OFFSET + $scoreId] : []);
 
                 $cgRows = DB::table('tomyum_circleguard_checks')
                     ->where('user_id', $userId)
@@ -1604,14 +1689,9 @@ class TomYumScoreProvenance
             }
         }
 
-        $nonEnvFindings = ($acFindings & 0xFFFFFFFF) & ~0x08000000;
-        $acVerdict = match (true) {
-            $nonEnvFindings !== 0 => ($scoreSource === 'stable' ? 'pkms_flagged' : 'flagged'),
-            $acBuild !== null => ($scoreSource === 'stable' ? 'pkms_verified' : 'verified'),
-            $clientFamily === 'legacy-stable' => 'legacy',
-            default => 'unknown',
-        };
-        $flaggedAtTime = $nonEnvFindings !== 0 || $severeEvents > 0;
+        // Nearby history cannot establish verification for a play without its own snapshot.
+        $acVerdict = 'unknown';
+        $flaggedAtTime = $severeEvents > 0;
 
         $scoreUrl = null;
         $replayUrl = null;
@@ -1658,7 +1738,7 @@ class TomYumScoreProvenance
             'ip_hash' => null,
             'tablet_summary' => $tabletSummary,
             'input_details' => [
-                'note' => 'Historical score predating live tomyum_score_provenance; dynamically correlated from ±30m logs & device records.',
+                'note' => 'No submission snapshot. Nearby events and the closest known device are estimates for context only.',
             ],
             'ac_verdict' => $acVerdict,
             'ac_findings' => $acFindings,

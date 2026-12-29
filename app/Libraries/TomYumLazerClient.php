@@ -33,6 +33,8 @@ class TomYumLazerClient
     /** What a TumThai understands beyond osu!lazer (comma separated), e.g. "playstyles": the website's extra playstyles. */
     public const FEATURES_HEADER = 'X-TumThai-Features';
 
+    private const CHECK_FAILED_NOTICE = 'Score submission paused. The server could not verify this game session. Restart the game. If this continues, send staff the exact message and time.';
+
     /** Whether the request's client says it understands $feature (another lazer client says nothing). */
     public static function knows(string $feature): bool
     {
@@ -173,6 +175,16 @@ class TomYumLazerClient
      */
     public static function assertMayPlay(Request $request, User $user): void
     {
+        // Only new solo and playlist starts pass through here. Existing plays can still submit.
+        $drain = storage_path('app/spectator-drain-until');
+        if (is_file($drain)) {
+            $until = (int) @file_get_contents($drain);
+            $remaining = $until - time();
+            if ($remaining > 0 && $remaining <= 180) {
+                abort(503, 'Replay service is restarting. Please try again shortly.', ['Retry-After' => (string) $remaining]);
+            }
+        }
+
         static::refuseGestureApps($request, $user, 'token');
 
         $hashes = static::hashesFrom($request);
@@ -185,6 +197,12 @@ class TomYumLazerClient
             $versionHash = $request->input('version_hash');
             $cleanVersionHash = is_string($versionHash) ? strtolower(trim($versionHash)) : '';
             $partner = TomYumClientUnlock::matchPartnerClient($cleanVersionHash !== '' ? $cleanVersionHash : null, $user);
+
+            // An already allowed API date may still be a new build on the first play.
+            if ($partner === null && preg_match('/\A[a-f0-9]{32}\z/', $cleanVersionHash)) {
+                TomYumMorasoomaBuilds::sync((int) $user->getKey());
+                $partner = TomYumClientUnlock::matchPartnerClient($cleanVersionHash, $user);
+            }
 
             if ($partner !== null) {
                 $rulesetId = $request->input('ruleset_id');
@@ -199,11 +217,15 @@ class TomYumLazerClient
                 if (!empty($partner['bypass_unlock_when_guarded']) || $isTrustedDevCandidate) {
                     $guardResult = static::guardedPartnerCheck($user, $partner, $cleanVersionHash);
                     if ($guardResult['guard'] === 'flagged') {
-                        static::refuse($guardResult['notice'] ?? 'Your client couldn\'t be verified by the anti-cheat. Restart it and try again; if it keeps happening, contact staff.');
+                        static::refuse($guardResult['notice'] ?? self::CHECK_FAILED_NOTICE);
                     }
                     if ($guardResult['allowed']) {
                         return;
                     }
+                }
+
+                if (isset($partner['shared_api_version'])) {
+                    static::refuse('This shared build needs a verified Morasooma session with matching game and ruleset files.');
                 }
 
                 // Phase 1 fallback (only for already-whitelisted release/dev hashes, never for an unverified new dev hash):
@@ -317,8 +339,8 @@ class TomYumLazerClient
         ]);
 
         return $guard === 'flagged'
-            ? (presence($response->json('notice')) ?? 'Your osu! client couldn\'t be verified by the anti-cheat. Restart it and try again; if it keeps happening, contact staff.')
-            : 'Your client\'s anti-cheat session isn\'t active. Wait a moment after signing in, or reinstall TumThai from '.url('/home/download').' to submit scores.';
+            ? (presence($response->json('notice')) ?? self::CHECK_FAILED_NOTICE)
+            : 'The client check is not active yet. Wait a moment after signing in, then try again. If it still fails, restart your game or check for an update at '.url('/home/download').'.';
     }
 
     /**
@@ -341,7 +363,9 @@ class TomYumLazerClient
 
         $rulesetHashes = TomYumClientUnlock::normalizeSha256Hashes($partner['ruleset_hashes'] ?? []);
         $cacheKey = 'tomyum_partner_guard:'.$user->getKey().':'.$slug.':'.$cleanVersion.':'.md5(implode(',', $rulesetHashes));
-        if (\Cache::get($cacheKey) === 'verified') {
+        $shared = isset($partner['shared_api_version']);
+        // Shared builds require a fresh verification for each play. Reuse it only within this request.
+        if (($shared ? request()->attributes->get($cacheKey) : \Cache::get($cacheKey)) === 'verified') {
             return ['allowed' => true, 'guard' => 'verified', 'notice' => null];
         }
 
@@ -362,12 +386,20 @@ class TomYumLazerClient
             return [
                 'allowed' => false,
                 'guard' => 'flagged',
-                'notice' => presence($response->json('notice')) ?? 'Your client couldn\'t be verified by the anti-cheat. Restart it and try again; if it keeps happening, contact staff.',
+                'notice' => presence($response->json('notice')) ?? self::CHECK_FAILED_NOTICE,
             ];
         }
 
         if ($guard !== 'verified') {
             return ['allowed' => false, 'guard' => $guard, 'notice' => null];
+        }
+
+        if ($shared) {
+            $measured = TomYumMorasoomaBuilds::measuredBuild($response->json(), forApprovedPlay: true);
+            if ($measured === null || $measured['api_version'] !== $partner['shared_api_version']
+                || $rulesetHashes !== [$measured['ruleset_hash']]) {
+                return ['allowed' => false, 'guard' => 'unverified', 'notice' => null];
+            }
         }
 
         $sessionPartner = strtolower(trim((string) ($response->json('partner') ?? '')));
@@ -445,7 +477,11 @@ class TomYumLazerClient
             );
         }
 
-        \Cache::put($cacheKey, 'verified', static::GUARD_CACHE_SECONDS);
+        if ($shared) {
+            request()->attributes->set($cacheKey, 'verified');
+        } else {
+            \Cache::put($cacheKey, 'verified', static::GUARD_CACHE_SECONDS);
+        }
 
         return ['allowed' => true, 'guard' => 'verified', 'notice' => null];
     }

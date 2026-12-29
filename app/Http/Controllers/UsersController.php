@@ -82,6 +82,17 @@ class UsersController extends Controller
     // TomYum: the custom lazer ruleset a profile list is for (parsePaginationParams).
     private ?\App\Models\TomYumCustomRuleset $customRuleset = null;
 
+    public function droidCover($id)
+    {
+        abort_unless(request()->getHost() === 'osu.blueskychan.dev', 404);
+        $user = FindForProfilePage::find($id, null);
+        $url = $user->cover()->url();
+
+        return $url === null
+            ? response(base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), 200, ['Content-Type' => 'image/png'])
+            : redirect()->away($url);
+    }
+
     public function __construct()
     {
         $this->middleware('guest', ['only' => ['create', 'store', 'storeWeb']]);

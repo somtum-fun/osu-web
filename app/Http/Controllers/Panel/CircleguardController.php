@@ -10,7 +10,6 @@ namespace App\Http\Controllers\Panel;
 use App\Libraries\TomYumCircleguardChecks;
 use App\Libraries\TomYumReports;
 use App\Models\User;
-use App\Models\UserReport;
 use Auth;
 use Request;
 
@@ -54,14 +53,8 @@ class CircleguardController extends Controller
     {
         $check = TomYumCircleguardChecks::find((int) $check) ?? abort(404);
         $target = User::find($check->user_id);
-        // The BanchoBot report this check filed (its comments name the score), for the report queue's take/resolve.
         $reports = $target === null ? collect() : TomYumReports::withStates(
-            UserReport::with('reporter')
-                ->where('user_id', $target->getKey())
-                ->where('comments', 'like', "%score {$check->score_id}%")
-                ->orderByDesc('report_id')
-                ->limit(10)
-                ->get(),
+            TomYumReports::forScore((int) $target->getKey(), (int) $check->score_id)->limit(10)->get(),
         );
 
         return ext_view('panel.circleguard.show', [

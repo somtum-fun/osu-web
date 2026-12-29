@@ -92,7 +92,9 @@
                     @if (($clientSession['findings'] ?? 0) === 0)
                         <span class="tomyum-panel__badge tomyum-panel__badge--success">clean</span>
                     @else
-                        <span class="tomyum-panel__badge tomyum-panel__badge--error">{{ $clientSession['findingsLabel'] }}</span>
+                        <span class="tomyum-panel__badge tomyum-panel__badge--warn" title="Raw session observation. Check the replay for the recorded verification and score review.">
+                            {{ $clientSession['findingsLabel'] ?? sprintf('0x%X', $clientSession['findings']) }}
+                        </span>
                     @endif
                 </span>
             </div>

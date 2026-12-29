@@ -92,6 +92,26 @@ class TomYumReports
         );
     }
 
+    /** Prefer the explicit score reference. Older automated reports named the score in their comment. */
+    public static function forScore(int $userId, int $scoreId)
+    {
+        return UserReport::with('reporter')
+            ->where('user_id', $userId)
+            ->where(function ($query) use ($scoreId) {
+                $query->where('score_id', $scoreId)
+                    ->orWhere(function ($legacy) use ($scoreId) {
+                        $legacy->where(fn ($q) => $q->whereNull('score_id')->orWhere('score_id', 0))
+                            ->where(function ($q) use ($scoreId) {
+                                $q->where(fn ($typed) => $typed->where('reportable_type', 'solo_score')->where('reportable_id', $scoreId))
+                                    ->orWhere(fn ($old) => $old
+                                        ->where(fn ($type) => $type->whereNull('reportable_type')->orWhere('reportable_type', 'user'))
+                                        ->whereRaw('LOWER(comments) REGEXP ?', ["(^|[^[:alnum:]_])score[[:space:]]+#?{$scoreId}([^[:alnum:]_]|$)"]));
+                            });
+                    });
+            })
+            ->orderByDesc('report_id');
+    }
+
     /** Where the reported thing is, for a "view" link (null when there's nothing to open). */
     public static function link(UserReport $report): ?string
     {

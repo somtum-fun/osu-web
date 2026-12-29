@@ -302,9 +302,9 @@
                                 </button>
                                 @if ($trustedDevBadges !== [])
                                     <span class="tomyum-panel__hint" style="padding-bottom: 6px">
-                                        Active (guard-verified <code>0x0</code> only, scoped to dev):
-                                        @foreach ($trustedDevBadges as $badge)
-                                            <span class="tomyum-panel__pill">{{ $badge }}</span>
+                                        Active after verification. New builds are private unless marked as shared.
+                                        @foreach ($trustedDevBadges as $index => $badge)
+                                            <span class="tomyum-panel__pill">{{ $badge }}{{ in_array($trustedDevIds[$index], \App\Libraries\TomYumMorasoomaBuilds::approvers($client), true) ? ' · shares verified builds' : '' }}</span>
                                         @endforeach
                                     </span>
                                 @endif
@@ -323,7 +323,7 @@
                                         @endif
                                         &middot; Allowed:
                                         @if ($devAllowedLabels === [])
-                                            <span class="tomyum-panel__badge">anyone</span>
+                                            <span class="tomyum-panel__badge">{{ isset($dev['shared_by']) ? 'Verified players · shared by #'.$dev['shared_by'] : 'anyone' }}</span>
                                         @else
                                             <span class="tomyum-panel__pill">{{ implode(', ', $devAllowedLabels) }}</span>
                                         @endif

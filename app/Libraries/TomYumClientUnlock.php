@@ -659,6 +659,13 @@ class TomYumClientUnlock
 
                 $matched = $client;
                 $matched['matched_via'] = 'dev_build';
+                if (isset($dev['shared_by'])) {
+                    if (empty($client['bypass_unlock_when_guarded']) || ($client['slug'] ?? '') !== 'morasooma'
+                        || !preg_match('/\A[a-f0-9]{64}\z/', $dev['ruleset_hash'] ?? '')) {
+                        continue;
+                    }
+                    $matched['shared_api_version'] = (int) ($dev['api_version'] ?? 0);
+                }
                 $matched['dev_build_label'] = (string) ($dev['label'] ?? 'dev build');
                 $devRh = strtolower(trim((string) ($dev['ruleset_hash'] ?? '')));
                 if (preg_match('/\A[0-9a-f]{64}\z/', $devRh) === 1) {
@@ -677,7 +684,7 @@ class TomYumClientUnlock
                     continue;
                 }
                 $trustedDevs = array_values(array_filter(array_map('intval', (array) ($client['trusted_dev_user_ids'] ?? [])), fn ($id) => $id > 0));
-                if (in_array($userId, $trustedDevs, true)) {
+                if (in_array($userId, $trustedDevs, true) && !in_array($userId, $client['shared_dev_user_ids'] ?? [], true)) {
                     $matched = $client;
                     $matched['matched_via'] = 'trusted_dev';
                     $matched['ruleset_hashes'] = [];
@@ -718,7 +725,7 @@ class TomYumClientUnlock
             }
 
             $trustedDevs = array_values(array_filter(array_map('intval', (array) ($client['trusted_dev_user_ids'] ?? [])), fn ($id) => $id > 0));
-            if (!in_array($userId, $trustedDevs, true)) {
+            if (!in_array($userId, $trustedDevs, true) || in_array($userId, $client['shared_dev_user_ids'] ?? [], true)) {
                 return false;
             }
 

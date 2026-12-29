@@ -13,9 +13,8 @@ use App\Models\Solo\Score as SoloScore;
 /**
  * TomYum: which client set a play, for the score page's "Played on" (name, plus the exact build when hovered).
  *
- * Lazer plays: the build their score token matched (TomYumLazerBuilds): TumThai, TumThai!Next, or "Lazer" for any
- * other or unmatched build. Stable plays: the client build TomYum recorded with the play, when it did; older plays
- * have none.
+ * Lazer plays use the matched release, native osu!droid data or the recorded Morasooma session.
+ * Stable plays use the client build TomYum recorded with the play, when available.
  *
  * Shape: ['name' => string, 'build' => ?string] (build null = not recorded; the hover text).
  */
@@ -27,12 +26,53 @@ class TomYumScoreClient
     public static function forScore(SoloScore $score): array
     {
         if ($score->legacy_score_id === null) {
-            return static::lazer($score->build_id === null || $score->build_id === 0 ? null : $score->build);
+            if ($score->build_id !== null && $score->build_id !== 0) {
+                return static::lazer($score->build);
+            }
+
+            // Native osu!droid submissions use the solo score format. TumThai can play DR
+            // too, so require the Android plugin's extra hit counts before labelling it.
+            $raw = $score->getRawOriginal('data');
+            if ($score->ruleset_id === 0 && is_string($raw) && str_contains($raw, '"droid_statistics"')) {
+                $data = json_decode($raw, true);
+                if (is_array($data['droid_statistics'] ?? null)
+                    && is_array($data['mods'] ?? null)
+                    && in_array('DR', array_column($data['mods'], 'acronym'), true)) {
+                    return ['name' => 'osu!droid', 'build' => null];
+                }
+            }
+
+            return static::recordedMorasooma($score) ?? static::lazer(null);
         }
 
         $recorded = static::recordedStableBuild($score);
 
         return static::stable($recorded['build'] ?? null, $recorded['kind'] ?? null);
+    }
+
+    private static function recordedMorasooma(SoloScore $score): ?array
+    {
+        if (!$score->getKey()) {
+            return null;
+        }
+
+        // Partner builds have no osu_builds entry. Only use the snapshot saved with this play.
+        $row = $score->getConnection()->table(TomYumScoreProvenance::TABLE)
+            ->where('score_source', 'lazer')
+            ->where('score_id', $score->getKey())
+            ->where('user_id', $score->user_id)
+            ->where('client_family', 'partner:morasooma')
+            ->first(['ac_snapshot_json']);
+        if ($row === null) {
+            return null;
+        }
+
+        // Only expose the version, never the raw client label or other session metadata.
+        $env = json_decode((string) $row->ac_snapshot_json, true)['env'] ?? null;
+        $label = is_string($env) ? TomYumClientUnlock::parseGuardEnv($env)['client'] ?? '' : '';
+        $matched = preg_match('/\AMorasooma (\d{4}\.\d{3,4}\.\d{1,6}(?:-[a-zA-Z0-9._-]{1,32})?)\z/', $label, $matches);
+
+        return ['name' => 'Morasooma', 'build' => $matched === 1 ? $matches[1] : null];
     }
 
     public static function lazer(?Build $build): array

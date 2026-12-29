@@ -11,6 +11,7 @@ use App\Libraries\TomYumPkmsReports;
 use App\Libraries\TomYumPkmsScanSets;
 use App\Libraries\TomYumPkmsTrustedSigners;
 use App\Libraries\TomYumPkmsVersions;
+use App\Libraries\TomYumReplayReview;
 use App\Libraries\TomYumScoreProvenance;
 use App\Models\User;
 use Auth;
@@ -133,15 +134,13 @@ class AnticheatToolsController extends Controller
     public function replays()
     {
         $filters = [
-            'score' => Request::input('score') ?? Request::input('score_id'),
-            'source' => (string) Request::input('source', 'all'),
+            'score' => presence(Request::input('score')) ?? Request::input('score_id') ?? Request::input('inspect_score_id'),
+            'source' => (string) Request::input('source', Request::input('inspect_source', 'all')),
             'player' => Request::input('player'),
             'machine' => Request::input('machine'),
             'family' => (string) Request::input('family', 'all'),
-            'flagged' => Request::boolean('flagged'),
+            'review' => TomYumReplayReview::filter(Request::only(['review', 'flagged'])),
             'inspect' => Request::input('inspect'),
-            'inspect_score_id' => Request::input('score_id'),
-            'inspect_source' => Request::input('source'),
         ];
 
         $result = TomYumScoreProvenance::searchForAdmin(Auth::user(), $filters, 60);

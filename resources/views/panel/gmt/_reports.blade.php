@@ -63,6 +63,11 @@
                 @if ($link !== null)
                     <a href="{{ $link }}" title="Open it"><i class="fas fa-external-link-alt"></i></a>
                 @endif
+                @if ($report->reportable_type === 'user' && (int) $report->score_id > 0)
+                    <div>
+                        <a href="{{ App\Libraries\TomYumCircleguardChecks::scoreLinks((int) $report->score_id)[0] }}">Score #{{ $report->score_id }}</a>
+                    </div>
+                @endif
             </td>
             <td><span class="tomyum-panel__pill">{{ $report->reason }}</span></td>
             <td style="max-width: 320px">{{ $report->comments }}</td>

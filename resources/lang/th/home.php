@@ -126,6 +126,12 @@ return [
 
         // TomYum: ข้อความของหน้าดาวน์โหลด (en/home.php มีคำอธิบาย)
         'tomyum' => [
+            'droid' => [
+                'download' => 'ดาวน์โหลด APK',
+                'install' => 'เปิดไฟล์ APK บน Android อนุญาตให้ติดตั้งจากเบราว์เซอร์หากระบบถาม แล้วอนุญาตให้แอปเข้าถึงไฟล์เพื่อนำเข้าบีตแมป',
+                'login' => 'ไปที่ Options → General เปิด Server Connection แล้วกรอกชื่อผู้ใช้และรหัสผ่าน Somtum Dev เฉพาะทีมงานที่มีบัญชี Dev อยู่แล้วเท่านั้นที่เข้าสู่ระบบได้',
+                'play' => 'เลือก Download Beatmaps แล้วเลือก Somtum การส่งคะแนนและตารางอันดับออนไลน์ใช้โหมด DR เปิดหน้าคะแนนใน TumThai เพื่อดูรีเพลย์',
+            ],
             'title' => 'ดาวน์โหลด :client, Somtum Launcher และไคลเอนต์ osu! รุ่นเก่า',
             'description' => 'ดาวน์โหลด Somtum Launcher, ไคลเอนต์ :client (lazer), :patcher สำหรับ osu!(stable) และไคลเอนต์รุ่นเก่าปี 2008–2015 ที่แก้ให้เล่นบน :brand ได้!',
 

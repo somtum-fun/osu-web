@@ -221,6 +221,9 @@ class ClientUnlocksController extends Controller
             foreach ($clients as &$client) {
                 if (($client['slug'] ?? '') === $slug) {
                     $client['trusted_dev_user_ids'] = $trustedIds;
+                    if (isset($client['shared_dev_user_ids'])) {
+                        $client['shared_dev_user_ids'] = array_values(array_intersect($client['shared_dev_user_ids'], $trustedIds));
+                    }
                     $found = true;
                     break;
                 }
@@ -294,6 +297,11 @@ class ClientUnlocksController extends Controller
             $vh = strtolower(trim((string) Request::input('version_hash')));
             foreach ($clients as &$client) {
                 if (($client['slug'] ?? '') === $slug) {
+                    foreach ($client['dev_builds'] ?? [] as $dev) {
+                        if (isset($dev['shared_by']) && $dev['version_hash'] === $vh) {
+                            $client['removed_shared_hashes'][] = $vh;
+                        }
+                    }
                     $client['dev_builds'] = array_values(array_filter(
                         (array) ($client['dev_builds'] ?? []),
                         fn ($d) => strtolower((string) ($d['version_hash'] ?? '')) !== $vh

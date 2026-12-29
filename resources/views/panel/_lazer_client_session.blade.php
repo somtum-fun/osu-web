@@ -68,27 +68,17 @@
                 <span class="tomyum-panel__fact-value">
                     @php
                         $rawLazerFindings = (int) ($lazerClient['findings'] ?? 0);
-                        $hasMobileEnvBit = ($rawLazerFindings & 0x08000000) !== 0;
-                        $nonMobileEnvFindings = $rawLazerFindings & ~0x08000000;
-                        $otherFindingsLabel = (string) ($lazerClient['findingsLabel'] ?? $rawLazerFindings);
-                        if ($hasMobileEnvBit && $nonMobileEnvFindings !== 0) {
-                            $parts = array_values(array_filter(
-                                array_map('trim', explode(',', $otherFindingsLabel)),
-                                fn (string $p) => $p !== '' && strcasecmp($p, 'mobile env') !== 0
-                            ));
-                            $otherFindingsLabel = $parts !== [] ? implode(', ', $parts) : sprintf('0x%X', $nonMobileEnvFindings);
-                        }
+                        $mobileLabels = App\Libraries\TomYumReplayReview::mobileLabels($rawLazerFindings);
+                        $otherFindings = ($rawLazerFindings & 0xFFFFFFFF) & ~App\Libraries\TomYumReplayReview::MOBILE_INFO;
                     @endphp
                     @if ($rawLazerFindings === 0)
-                        <span class="tomyum-panel__badge tomyum-panel__badge--success">clean</span>
-                    @elseif ($nonMobileEnvFindings === 0)
-                        <span class="tomyum-panel__badge tomyum-panel__badge--success">clean</span>
-                        <span class="tomyum-panel__badge" title="Log-only mobile environment indicator; session stays verified">mobile env</span>
-                    @else
-                        <span class="tomyum-panel__badge tomyum-panel__badge--error">{{ $otherFindingsLabel }}</span>
-                        @if ($hasMobileEnvBit)
-                            <span class="tomyum-panel__badge" title="Log-only mobile environment indicator">mobile env</span>
-                        @endif
+                        <span class="tomyum-panel__badge">None recorded</span>
+                    @endif
+                    @foreach ($mobileLabels as $mobileLabel)
+                        <span class="tomyum-panel__badge">{{ $mobileLabel }}</span>
+                    @endforeach
+                    @if ($otherFindings !== 0)
+                        <span class="tomyum-panel__badge {{ $lazerLevel === 'flagged' ? 'tomyum-panel__badge--error' : 'tomyum-panel__badge--warn' }}">{{ $lazerClient['findingsLabel'] ?? sprintf('0x%X', $otherFindings) }}</span>
                     @endif
                 </span>
             </div>
@@ -109,7 +99,12 @@
                         @if (($lazerClient['pkmsFindings'] ?? 0) === 0)
                             <span class="tomyum-panel__badge tomyum-panel__badge--success">clean</span>
                         @else
-                            <span class="tomyum-panel__badge tomyum-panel__badge--error">{{ $lazerClient['pkmsFindingsLabel'] ?? $lazerClient['pkmsFindings'] }}</span>
+                            @php
+                                $module = App\Libraries\TomYumReplayReview::moduleLabel((int) $lazerClient['pkmsFindings'], $lazerClient['pkmsDetails'] ?? null, $lazerLevel === 'verified');
+                            @endphp
+                            <span class="tomyum-panel__badge {{ $lazerLevel === 'flagged' ? 'tomyum-panel__badge--error' : '' }}">
+                                {{ $module ?? 'Raw observation' }} · {{ $lazerClient['pkmsFindingsLabel'] ?? $lazerClient['pkmsFindings'] }}
+                            </span>
                         @endif
                     </span>
                 </div>

@@ -127,6 +127,12 @@ return [
         // TomYum: the download page's own text (resources/views/home/download.blade.php and its partials).
         // Lines with HTML are printed raw: :client, :patcher and :brand come in escaped.
         'tomyum' => [
+            'droid' => [
+                'download' => 'Download APK',
+                'install' => 'Open the APK on Android. Allow installation from your browser if prompted, then grant file access to import beatmaps.',
+                'login' => 'In Options → General, turn on Server Connection and enter your Somtum dev username and password. Only existing dev staff accounts can sign in.',
+                'play' => 'Choose Download Beatmaps and select Somtum. Online scores and leaderboards use DR. Open the score in TumThai to watch the replay.',
+            ],
             'title' => 'Download :client, the Somtum Launcher and old osu! clients',
             'description' => 'Download Somtum Launcher, the :client client (lazer), :patcher for osu!(stable), and patched 2008–2015 legacy clients for :brand!',
 

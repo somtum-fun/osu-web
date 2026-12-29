@@ -39,9 +39,10 @@
         <div class="tomyum-panel__card">
             <h2><i class="fas fa-hourglass-half"></i>Held scores</h2>
             <p class="tomyum-panel__hint">
-                Passes the game server kept back because a check didn't clear them. Until someone approves one it isn't on
-                leaderboards, profiles or rankings and gives no pp. Approve to show it with its pp; reject to remove it (with its
-                replay). Plays nobody looks at are removed after 14 days. Every decision goes in the staff log.
+                Held plays stay off leaderboards and earn no pp during review. Approval clears the hold.
+                An unranked play stays unranked. Only eligible plays earn pp under their mode’s rules.
+                Rejecting a play removes it and its replay. Unresolved holds expire after 14 days.
+                Staff decisions are logged.
             </p>
             <div class="held__tabs">
                 @foreach ($tabs as $key => $label)
@@ -110,7 +111,10 @@
                                 <td>
                                     {!! timeago(Carbon\Carbon::parse($row->held_at, 'UTC')) !!}
                                     @if ($waiting && $row->expires_at !== null)
-                                        <div class="tomyum-panel__hint">removed {!! timeago(Carbon\Carbon::parse($row->expires_at, 'UTC')) !!}</div>
+                                        <div class="tomyum-panel__hint">Review deadline {{ Carbon\Carbon::parse($row->expires_at, 'UTC')->format('Y-m-d H:i') }} UTC</div>
+                                        @if (($expiryWarning = App\Libraries\TomYumReplayReview::expiryWarning($row->expires_at)) !== null)
+                                            <span class="tomyum-panel__badge tomyum-panel__badge--warn">{{ $expiryWarning }}</span>
+                                        @endif
                                     @endif
                                 </td>
                                 <td>
@@ -138,9 +142,9 @@
                                         </div>
                                         <div>
                                             @if ($row->would_be_pp !== null)
-                                                <strong>{{ number_format((float) $row->would_be_pp, 0) }}pp</strong> <span class="tomyum-panel__hint">if approved</span>
+                                                <strong>{{ number_format((float) $row->would_be_pp, 0) }}pp</strong> <span class="tomyum-panel__hint">estimate if eligible</span>
                                             @else
-                                                <span class="tomyum-panel__hint">no pp if approved</span>
+                                                <span class="tomyum-panel__hint">no pp estimate</span>
                                             @endif
                                         </div>
                                     @endif
@@ -234,7 +238,7 @@
                                         </div>
                                         <div>
                                             @if ($row->would_be_pp !== null)
-                                                <strong>{{ number_format((float) $row->would_be_pp, 0) }}pp</strong> <span class="tomyum-panel__hint">if approved</span>
+                                                <strong>{{ number_format((float) $row->would_be_pp, 0) }}pp</strong> <span class="tomyum-panel__hint">estimate if eligible</span>
                                             @endif
                                         </div>
                                     </td>

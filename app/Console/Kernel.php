@@ -26,6 +26,8 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
+        $schedule->command('tomyum:converted-stars --limit=24')->everyFiveMinutes()->withoutOverlapping(15);
+
         $schedule->command('archive-forum-topics')
             ->cron('*/30 * * * *')
             ->withoutOverlapping(120)
@@ -63,6 +65,12 @@ class Kernel extends ConsoleKernel
         $schedule->command('tomyum:custom-ruleset-ranks')
             ->hourly()
             ->withoutOverlapping(30)
+            ->onOneServer();
+
+        $schedule->call(fn () => \App\Libraries\TomYumMorasoomaBuilds::sync())
+            ->name('tomyum:shared-partner-builds')
+            ->everyMinute()
+            ->withoutOverlapping(2)
             ->onOneServer();
 
         // TomYum: track new upstream Partner Client GitHub releases (e.g. morasooma/mosu).

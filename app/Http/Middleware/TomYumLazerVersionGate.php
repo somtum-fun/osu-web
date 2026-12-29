@@ -7,7 +7,11 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Libraries\TomYumClientUnlock;
+use App\Libraries\TomYumLazerClient;
 use App\Libraries\TomYumLazerVersions;
+use App\Libraries\TomYumMorasoomaBuilds;
+use App\Libraries\TomYumScoreProvenance;
 use Closure;
 use Illuminate\Http\Request;
 
@@ -29,11 +33,51 @@ class TomYumLazerVersionGate
         }
 
         $apiVersion = get_int($request->header('x-api-version')) ?? 0;
-        if (!TomYumLazerVersions::allows($apiVersion)) {
+        if (!TomYumLazerVersions::allows($apiVersion) && !static::allowsSharedBuild($request, $apiVersion)) {
             return response()->json(['error' => TomYumLazerVersions::MESSAGE], 403);
         }
 
         return $next($request);
+    }
+
+    /** A verified shared pair admits only its own build date. Never add a date to the site-wide list. */
+    private static function allowsSharedBuild(Request $request, int $apiVersion): bool
+    {
+        $user = $request->user();
+        if ($user === null || $apiVersion <= 0 || $request->hasHeader(TomYumLazerClient::HEADER)) {
+            return false;
+        }
+        $userId = (int) $user->getKey();
+        if ($request->isMethod('PUT')) {
+            $token = $request->route('token') ?? $request->route('score');
+            if (!ctype_digit((string) $token)) {
+                return false;
+            }
+            $hash = TomYumScoreProvenance::sharedBuildForToken((int) $token, $userId, $apiVersion);
+        } else {
+            $hash = $request->input('version_hash');
+        }
+        if (!is_string($hash) || !preg_match('/\A[a-f0-9]{32}\z/i', $hash)) {
+            return false;
+        }
+
+        $partner = TomYumClientUnlock::matchPartnerClient($hash, $userId);
+        if ($partner === null && $request->isMethod('POST')) {
+            TomYumMorasoomaBuilds::sync($userId);
+            $partner = TomYumClientUnlock::matchPartnerClient($hash, $userId);
+        }
+        if (($partner['shared_api_version'] ?? null) !== $apiVersion) {
+            return false;
+        }
+        if ($request->isMethod('PUT')) {
+            return true;
+        }
+        if (!TomYumLazerClient::isGuardedPartnerVerified($user, $partner, $hash)) {
+            return false;
+        }
+        $request->attributes->set('tomyum_shared_api_version', $apiVersion);
+
+        return true;
     }
 
     /**

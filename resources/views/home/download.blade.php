@@ -256,6 +256,31 @@
             @endif
         </div>
 
+        @if (request()->getHost() === 'osu.blueskychan.dev')
+            @php($droidUrl = 'https://dl.blueskychan.dev/osudroid/SomtumDroid-2026.1227.3.apk')
+            <section class="download-page__legacy" id="osudroid">
+                <div class="download-page__legacy-head">
+                    <div>
+                        <h2 class="download-page__text download-page__text--title">Somtum osu!droid Dev</h2>
+                        <div class="download-page__text download-page__text--description">
+                            Android · 2026.1227.3 · 45.7 MiB
+                        </div>
+                    </div>
+                    <a class="btn-osu-big btn-osu-big--rounded-thin" href="{{ $droidUrl }}">
+                        <span class="fas fa-download"></span> {{ $tyT('droid.download') }}
+                    </a>
+                </div>
+                <div class="download-page__legacy-body">
+                    <ol class="download-page__text download-page__text--description">
+                        <li>{{ $tyT('droid.install') }}</li>
+                        <li>{{ $tyT('droid.login') }}</li>
+                        <li>{{ $tyT('droid.play') }}</li>
+                    </ol>
+                    <a href="{{ $droidUrl }}.sha256">SHA-256</a>
+                </div>
+            </section>
+        @endif
+
         @if ($showLegacy)
             @include('home._download_legacy')
         @endif
